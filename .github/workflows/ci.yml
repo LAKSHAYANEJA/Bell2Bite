@@ -42,18 +42,18 @@ jobs:
     timeout-minutes: 25
 
     env:
-      NODE_ENV: test
-      POSTGRES_USER: bell2bite
-      POSTGRES_PASSWORD: bell2bite_ci_password
-      POSTGRES_DB: bell2bite
+      NODE_ENV: "test"
+      POSTGRES_USER: "bell2bite"
+      POSTGRES_PASSWORD: "bell2bite_ci_password"
+      POSTGRES_DB: "bell2bite"
       CORE_API_PORT: "4000"
-      DATABASE_URL: postgresql://bell2bite:bell2bite_ci_password@localhost:5432/bell2bite
-      REDIS_URL: redis://localhost:6379
-      REDIS_KEY_PREFIX: b2b:ci:
-      JWT_SECRET: ci-only-secret-key-at-least-32-characters-long
-      CRAVEGRAPH_AGGREGATION_SALT: ci-only-cravegraph-salt-at-least-32-chars
+      DATABASE_URL: "postgresql://bell2bite:bell2bite_ci_password@localhost:5432/bell2bite"
+      REDIS_URL: "redis://localhost:6379"
+      REDIS_KEY_PREFIX: "b2b:ci:"
+      JWT_SECRET: "ci-only-secret-key-at-least-32-characters-long"
+      CRAVEGRAPH_AGGREGATION_SALT: "ci-only-cravegraph-salt-at-least-32-chars"
       ALLOW_DEMO_AUTH: "true"
-      AUTH_MODE: demo_enabled
+      AUTH_MODE: "demo_enabled"
 
     steps:
       - name: Checkout repository
