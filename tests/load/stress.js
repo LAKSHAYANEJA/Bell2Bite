@@ -1,7 +1,6 @@
-import { options as smokeOptions, setup, default as runScenario } from './smoke.js';
+import { setup, default as runScenario } from './smoke.js';
 
 export const options = {
-  ...smokeOptions,
   stages: [
     { duration: '10s', target: 100 },
     { duration: '15s', target: 500 },

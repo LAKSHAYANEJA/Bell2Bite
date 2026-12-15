@@ -31,5 +31,7 @@
 - [x] Real PostgreSQL + Redis integration & privacy tests pass (`npm run test:integration` — 6/6 passed; `npm run test:privacy` — 3/3 passed).
 - [x] Core API E2E journey tests pass (`npm run test:e2e` — 2/2 suites passed, live HTTP + Mock Server).
 - [x] k6 load tests executed against PostgreSQL 18 + Redis + Fastify Core API:
-  - Smoke (`10` VUs, `1,817` requests, `0.00%` error): `cached_core_read_ms p95 = 11.57 ms`, `timetable_calc_ms p95 = 12.73 ms`, `open_table_discovery_ms p95 = 14.00 ms`.
-  - Normal (`100` VUs, `16,409` requests, `0.00%` error, `1,070.8 req/s`): `cached_core_read_ms p95 = 76.24 ms`, `open_table_discovery_ms p95 = 76.30 ms`, `timetable_calc_ms HTTP p95 = 101.51 ms`.
+  - Unit benchmark (`calculateMealWindows`, `1,000` runs, 12 slots): `p50 = 0.2269 ms`, `p95 = 0.5439 ms`, `p99 = 0.9280 ms` (target `< 50 ms`).
+  - Smoke (`10` VUs, `1,817` requests, `177.88 req/s`, `0.00%` error): `cached_core_read_ms p95 = 11.57 ms`, `timetable_calc_ms p95 = 12.73 ms`, `open_table_discovery_ms p95 = 14.00 ms`.
+  - Normal (`100` VUs, `16,409` requests, `1,070.78 req/s`, `0.00%` error): `cached_core_read_ms p95 = 76.24 ms`, `open_table_discovery_ms p95 = 76.30 ms`, `timetable_calc_ms HTTP p95 = 101.51 ms`.
+  - Stress (`0->100->500->0` VUs, `54,805` requests, `1,560.12 req/s`, `0.00%` error): `cached_core_read_ms p95 = 192.67 ms`, `open_table_discovery_ms p95 = 184.64 ms`, `timetable_calc_ms HTTP p95 = 219.03 ms`, DB pool waiting = `0`.
