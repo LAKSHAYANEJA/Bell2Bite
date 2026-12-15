@@ -1,0 +1,52 @@
+{
+  "items": [
+    {
+      "id": "55555555-5555-4555-8555-555555555501",
+      "period": "2026-W51",
+      "cohort_key": "south_gate",
+      "coarse_area": "south_gate",
+      "area_label": "South Gate",
+      "cuisine": "south_indian",
+      "time_bucket": "lunch_12_14",
+      "budget_band": "under_100",
+      "count_band": "25-49",
+      "cohort_size_band": "10-24",
+      "source": "synthetic_demo",
+      "source_version": "cravegraph-agg-v1",
+      "is_synthetic": true,
+      "freshness": "synthetic_fixture",
+      "computed_at": "2026-12-15T07:00:00Z",
+      "limitations": "Synthetic demo aggregate seeded for MVP demonstration. Cohorts under 10 distinct actors are suppressed."
+    },
+    {
+      "id": "55555555-5555-4555-8555-555555555502",
+      "period": "2026-W51",
+      "cohort_key": "central_canteen",
+      "coarse_area": "central_canteen",
+      "area_label": "Central Canteen",
+      "cuisine": "bowls",
+      "time_bucket": "lunch_12_14",
+      "budget_band": "100_200",
+      "count_band": "10-24",
+      "cohort_size_band": "10-24",
+      "source": "synthetic_demo",
+      "source_version": "cravegraph-agg-v1",
+      "is_synthetic": true,
+      "freshness": "synthetic_fixture",
+      "computed_at": "2026-12-15T07:00:00Z",
+      "limitations": "Synthetic demo aggregate seeded for MVP demonstration. Cohorts under 10 distinct actors are suppressed."
+    }
+  ],
+  "pagination": {
+    "limit": 20,
+    "offset": 0,
+    "total": 2,
+    "has_more": false
+  },
+  "sort": "period_desc_cohort_asc",
+  "suppression_summary": {
+    "min_cohort_threshold": 10,
+    "suppressed_buckets_count": 2,
+    "note": "Buckets with fewer than 10 distinct actors or 10 events are suppressed to prevent re-identification."
+  }
+}

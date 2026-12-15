@@ -1,0 +1,47 @@
+{
+  "id": "33333333-3333-4333-8333-333333333301",
+  "title": "Quick Masala Dosa at South Gate",
+  "host_user_id": "11111111-1111-4111-8111-111111111101",
+  "host_display_name": "Maya K.",
+  "start_at": "2026-12-15T12:45:00+05:30",
+  "end_at": "2026-12-15T13:15:00+05:30",
+  "expires_at": "2026-12-15T14:45:00+05:30",
+  "area_id": "south_gate",
+  "area_label": "South Gate",
+  "cuisine": "south_indian",
+  "budget_band": "under_100",
+  "capacity": 4,
+  "seats_taken": 2,
+  "remaining_seats": 2,
+  "visibility": "campus_opt_in",
+  "house_rules": "Prompt meetup before 13:30 class; split bills cleanly.",
+  "status": "open",
+  "viewer_is_host": true,
+  "viewer_request_status": null,
+  "created_at": "2026-12-15T05:30:00Z",
+  "venue_note": "Meet at Udupi Corner counter #2 under the green awning.",
+  "accepted_participants": [
+    {
+      "user_id": "11111111-1111-4111-8111-111111111101",
+      "display_name": "Maya K.",
+      "role": "host"
+    },
+    {
+      "user_id": "11111111-1111-4111-8111-111111111102",
+      "display_name": "Arjun R.",
+      "role": "guest"
+    }
+  ],
+  "join_requests": [
+    {
+      "id": "44444444-4444-4444-8444-444444444401",
+      "open_table_id": "33333333-3333-4333-8333-333333333301",
+      "requester_id": "11111111-1111-4111-8111-111111111102",
+      "requester_display_name": "Arjun R.",
+      "status": "accepted",
+      "note": "Free after 12:40 lab!",
+      "created_at": "2026-12-15T06:00:00Z",
+      "decided_at": "2026-12-15T06:10:00Z"
+    }
+  ]
+}

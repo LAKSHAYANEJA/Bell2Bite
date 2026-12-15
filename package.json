@@ -1,0 +1,34 @@
+{
+  "name": "bell2bite",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BELL2BITE, CRAVEGRAPH, and AFTERCLASS monorepo (Person 1 Platform & Product Engineering deliverables + shared contracts).",
+  "workspaces": [
+    "packages/contracts",
+    "services/core-api"
+  ],
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  },
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "dev:core-api": "npm --workspace=@bell2bite/core-api run dev",
+    "start:core-api": "npm --workspace=@bell2bite/core-api run start",
+    "mock:api": "node fixtures/mock-server.mjs",
+    "db:migrate": "node database/scripts/migrate.mjs",
+    "db:seed": "node database/scripts/seed.mjs",
+    "db:reset": "node database/scripts/reset-demo.mjs",
+    "cravegraph:aggregate": "node database/scripts/aggregate-cravegraph.mjs",
+    "test:contracts": "npm --workspace=@bell2bite/contracts test",
+    "test:unit": "npm --workspace=@bell2bite/core-api run test:unit",
+    "test:integration": "npm --workspace=@bell2bite/core-api run test:integration",
+    "test:e2e": "node --test tests/e2e/*.test.mjs",
+    "test:privacy": "npm --workspace=@bell2bite/core-api run test:privacy",
+    "test": "npm run test:contracts && npm run test:unit",
+    "load:smoke": "k6 run tests/load/smoke.js",
+    "load:normal": "k6 run tests/load/normal.js",
+    "load:stress": "k6 run tests/load/stress.js"
+  }
+}

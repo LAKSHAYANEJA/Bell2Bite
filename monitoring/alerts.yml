@@ -1,0 +1,26 @@
+groups:
+  - name: bell2bite_core_slo
+    rules:
+      - alert: TimetableCalculationSlow
+        expr: histogram_quantile(0.95, sum(rate(bell2bite_timetable_calc_duration_ms_bucket[5m])) by (le)) > 50
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Timetable meal-window calculation p95 exceeded 50ms target"
+
+      - alert: OpenTableDiscoverySlow
+        expr: histogram_quantile(0.95, sum(rate(bell2bite_http_request_duration_ms_bucket{route="/v1/open-tables"}[5m])) by (le)) > 200
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Open Table discovery p95 exceeded 200ms target"
+
+      - alert: CoreApiHighErrorRate
+        expr: sum(rate(bell2bite_http_request_duration_ms_count{status_code=~"5.."}[5m])) > 0.05
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Core API 5xx error rate detected"

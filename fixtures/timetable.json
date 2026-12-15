@@ -1,0 +1,50 @@
+{
+  "user_id": "11111111-1111-4111-8111-111111111101",
+  "timezone": "Asia/Kolkata",
+  "safety_buffer_minutes": 15,
+  "min_window_minutes": 15,
+  "timetable_version": 2,
+  "updated_at": "2026-12-15T06:30:00+05:30",
+  "slots": [
+    {
+      "id": "22222222-2222-4222-8222-222222222201",
+      "weekday": "tue",
+      "start_time": "09:00",
+      "end_time": "11:00",
+      "label": "CS201 Algorithms Lecture",
+      "course_code": "CS201",
+      "campus_zone": "engineering_block",
+      "is_active": true
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222202",
+      "weekday": "tue",
+      "start_time": "10:30",
+      "end_time": "12:40",
+      "label": "CS201L Lab Overflow",
+      "course_code": "CS201L",
+      "campus_zone": "engineering_block",
+      "is_active": true
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222203",
+      "weekday": "tue",
+      "start_time": "13:30",
+      "end_time": "15:00",
+      "label": "MA204 Probability",
+      "course_code": "MA204",
+      "campus_zone": "north_quad",
+      "is_active": true
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222204",
+      "weekday": "tue",
+      "start_time": "15:10",
+      "end_time": "16:30",
+      "label": "HS102 Design Ethics",
+      "course_code": "HS102",
+      "campus_zone": "library_plaza",
+      "is_active": true
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "ranked_candidates": [
+    {
+      "candidate_id": "rest_123",
+      "score_band": "high",
+      "reason_codes": ["fits_time_window", "within_budget"],
+      "estimated_total_minutes": 22,
+      "freshness": "provider_live"
+    }
+  ],
+  "model_version": "baseline-rules-v1",
+  "fallback_used": false,
+  "generated_at": "2026-12-15T07:10:00Z"
+}

@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-15",
+  "timezone": "Asia/Kolkata",
+  "weekday": "tue",
+  "status": "calculated",
+  "calculation_version": "1.0",
+  "timetable_version": 2,
+  "cache_hit": false,
+  "computed_at": "2026-12-15T07:05:00Z",
+  "windows": [
+    {
+      "id": "win_2026-12-15_0730_0845",
+      "start": "07:30",
+      "end": "08:45",
+      "start_at": "2026-12-15T07:30:00+05:30",
+      "end_at": "2026-12-15T08:45:00+05:30",
+      "available_minutes": 75,
+      "next_class_at": "09:00",
+      "next_class_start_at": "2026-12-15T09:00:00+05:30",
+      "next_class_label": "CS201 Algorithms Lecture",
+      "safety_buffer_minutes": 15,
+      "calculation_version": "1.0"
+    },
+    {
+      "id": "win_2026-12-15_1240_1315",
+      "start": "12:40",
+      "end": "13:15",
+      "start_at": "2026-12-15T12:40:00+05:30",
+      "end_at": "2026-12-15T13:15:00+05:30",
+      "available_minutes": 35,
+      "next_class_at": "13:30",
+      "next_class_start_at": "2026-12-15T13:30:00+05:30",
+      "next_class_label": "MA204 Probability",
+      "safety_buffer_minutes": 15,
+      "calculation_version": "1.0"
+    },
+    {
+      "id": "win_2026-12-15_1630_2230",
+      "start": "16:30",
+      "end": "22:30",
+      "start_at": "2026-12-15T16:30:00+05:30",
+      "end_at": "2026-12-15T22:30:00+05:30",
+      "available_minutes": 360,
+      "next_class_at": null,
+      "next_class_start_at": null,
+      "next_class_label": null,
+      "safety_buffer_minutes": 0,
+      "calculation_version": "1.0"
+    }
+  ],
+  "short_gaps": [
+    {
+      "start": "15:00",
+      "end": "15:10",
+      "raw_minutes": 10,
+      "usable_minutes": 0,
+      "next_class_at": "15:10",
+      "reason": "below_safety_buffer"
+    }
+  ]
+}

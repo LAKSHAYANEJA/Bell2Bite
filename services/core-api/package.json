@@ -1,0 +1,37 @@
+{
+  "name": "@bell2bite/core-api",
+  "version": "1.0.0",
+  "description": "BELL2BITE Core Platform API (Person 1): Fastify, PostgreSQL, Redis, Auth, Timetable, Open Table, and CRAVEGRAPH.",
+  "type": "module",
+  "main": "./dist/server.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/server.js",
+    "test:unit": "npm run build && node --test test/unit/*.test.mjs",
+    "test:integration": "npm run build && node --test test/integration/*.test.mjs",
+    "test:privacy": "npm run build && node --test test/privacy/*.test.mjs"
+  },
+  "dependencies": {
+    "@bell2bite/contracts": "*",
+    "@fastify/cors": "^10.0.2",
+    "@fastify/helmet": "^13.0.1",
+    "@fastify/rate-limit": "^10.2.2",
+    "@fastify/swagger": "^9.4.2",
+    "@fastify/swagger-ui": "^5.2.2",
+    "fastify": "^5.2.1",
+    "ioredis": "^5.5.0",
+    "luxon": "^3.5.0",
+    "pg": "^8.13.3",
+    "prom-client": "^15.1.3",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/luxon": "^3.4.2",
+    "@types/node": "^22.13.10",
+    "@types/pg": "^8.11.11",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}

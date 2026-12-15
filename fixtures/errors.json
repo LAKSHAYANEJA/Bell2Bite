@@ -1,0 +1,60 @@
+{
+  "validation_error": {
+    "error": {
+      "code": "VALIDATION_ERROR",
+      "message": "Request validation failed.",
+      "request_id": "req_demo_val_001",
+      "details": [
+        { "field": "end_time", "issue": "end_time must be strictly after start_time" }
+      ]
+    }
+  },
+  "unauthenticated": {
+    "error": {
+      "code": "UNAUTHENTICATED",
+      "message": "Missing or invalid Bearer token.",
+      "request_id": "req_demo_auth_001",
+      "details": []
+    }
+  },
+  "forbidden": {
+    "error": {
+      "code": "FORBIDDEN",
+      "message": "Only the Open Table host can accept or decline requests.",
+      "request_id": "req_demo_forb_001",
+      "details": []
+    }
+  },
+  "not_found": {
+    "error": {
+      "code": "NOT_FOUND",
+      "message": "Open Table not found.",
+      "request_id": "req_demo_404_001",
+      "details": []
+    }
+  },
+  "conflict": {
+    "error": {
+      "code": "CONFLICT",
+      "message": "Open Table has reached maximum capacity.",
+      "request_id": "req_demo_409_001",
+      "details": [{ "field": "capacity", "issue": "table_full" }]
+    }
+  },
+  "rate_limited": {
+    "error": {
+      "code": "RATE_LIMITED",
+      "message": "Too many requests. Please retry after 60 seconds.",
+      "request_id": "req_demo_429_001",
+      "details": []
+    }
+  },
+  "upstream_timeout": {
+    "error": {
+      "code": "UPSTREAM_TIMEOUT",
+      "message": "Intelligence service exceeded deadline.",
+      "request_id": "req_demo_504_001",
+      "details": []
+    }
+  }
+}

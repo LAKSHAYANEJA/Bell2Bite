@@ -1,0 +1,32 @@
+# Environment & secrets (NEVER commit .env, tokens, keys, student records, or unredacted logs)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.log
+logs/
+
+# Dependencies & build artifacts
+node_modules/
+dist/
+build/
+coverage/
+.turbo/
+.next/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local test databases / temporary dumps
+*.sqlite
+*.db
+tmp/
+.pgdata/

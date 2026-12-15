@@ -1,0 +1,90 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: bell2bite-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-bell2bite}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bell2bite_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-bell2bite}
+    ports:
+      - "5432:5432"
+    volumes:
+      - bell2bite_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-bell2bite} -d ${POSTGRES_DB:-bell2bite}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: bell2bite-redis
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  core-api:
+    build:
+      context: .
+      dockerfile: services/core-api/Dockerfile
+    container_name: bell2bite-core-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      CORE_API_PORT: 4000
+      CORE_API_HOST: 0.0.0.0
+      DATABASE_URL: postgresql://${POSTGRES_USER:-bell2bite}:${POSTGRES_PASSWORD:-bell2bite_dev}@postgres:5432/${POSTGRES_DB:-bell2bite}
+      REDIS_URL: redis://redis:6379
+      REDIS_KEY_PREFIX: ${REDIS_KEY_PREFIX:-b2b:dev:}
+      JWT_SECRET: ${JWT_SECRET:-change-me-dev-only-jwt-secret-min-32-chars}
+      AUTH_MODE: ${AUTH_MODE:-demo_enabled}
+      ALLOW_DEMO_AUTH: ${ALLOW_DEMO_AUTH:-true}
+      CRAVEGRAPH_AGGREGATION_SALT: ${CRAVEGRAPH_AGGREGATION_SALT:-change-me-cohort-hmac-salt-min-32-chars}
+      CRAVEGRAPH_MIN_COHORT_THRESHOLD: ${CRAVEGRAPH_MIN_COHORT_THRESHOLD:-10}
+      INTELLIGENCE_BASE_URL: ${INTELLIGENCE_BASE_URL:-http://intelligence:8000}
+      INTELLIGENCE_TIMEOUT_MS: ${INTELLIGENCE_TIMEOUT_MS:-800}
+    ports:
+      - "${CORE_API_PORT:-4000}:4000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4000/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  mock-api:
+    image: node:22-alpine
+    container_name: bell2bite-mock-api
+    profiles: ["mock"]
+    working_dir: /app
+    volumes:
+      - ./fixtures:/app/fixtures:ro
+    command: ["node", "fixtures/mock-server.mjs"]
+    environment:
+      MOCK_API_PORT: 4010
+    ports:
+      - "${MOCK_API_PORT:-4010}:4010"
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    container_name: bell2bite-prometheus
+    profiles: ["monitoring"]
+    depends_on:
+      - core-api
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "9090:9090"
+
+volumes:
+  bell2bite_pgdata:

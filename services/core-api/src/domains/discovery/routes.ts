@@ -1,0 +1,109 @@
+import type { FastifyInstance } from 'fastify';
+import { DateTime } from 'luxon';
+import { z } from 'zod';
+import { BudgetBandEnum, CampusZoneEnum, IsoDateSchema } from '@bell2bite/contracts';
+import type { AppConfig } from '../../config.js';
+import type { DbHandle } from '../../db.js';
+import type { CacheHandle } from '../../cache.js';
+import type { TelemetryRegistry } from '../../telemetry.js';
+import { getMe } from '../users/service.js';
+import { getMealWindows } from '../timetable/service.js';
+import {
+  mergeDiscoveryResults,
+  type BoundedDownstreamClient,
+} from './client.js';
+
+const DiscoveryQuerySchema = z.object({
+  date: IsoDateSchema.optional(),
+  window_id: z.string().optional(),
+  cuisine: z.string().trim().toLowerCase().optional(),
+  budget_band: BudgetBandEnum.optional(),
+  area_id: CampusZoneEnum.optional(),
+});
+
+export function registerDiscoveryRoutes(
+  app: FastifyInstance,
+  deps: {
+    config: AppConfig;
+    db: DbHandle;
+    cache: CacheHandle;
+    telemetry: TelemetryRegistry;
+    downstream: BoundedDownstreamClient;
+    authenticate: (req: any) => Promise<void>;
+  }
+) {
+  app.get(
+    '/v1/discovery/restaurants',
+    {
+      preHandler: [deps.authenticate],
+      schema: {
+        tags: ['BELL2BITE Discovery'],
+        summary: 'Time-aware food discovery integrating meal window, provider boundary, and bounded ranking',
+      },
+    },
+    async (request) => {
+      const query = DiscoveryQuerySchema.parse(request.query);
+      const userId = request.authUser!.id;
+      const me = await getMe(deps.db, userId);
+
+      const windowsRes = await getMealWindows(
+        deps.db,
+        deps.cache,
+        deps.telemetry,
+        deps.config,
+        userId,
+        {
+          date:
+            query.date ??
+            DateTime.now().setZone(deps.config.DEFAULT_TIMEZONE).toISODate()!,
+        }
+      );
+
+      const selectedWindow =
+        (query.window_id
+          ? windowsRes.windows.find((w) => w.id === query.window_id)
+          : windowsRes.windows[0]) ?? null;
+
+      const providerRes = await deps.downstream.fetchCandidates({
+        area_id: query.area_id ?? me.user.campus_zone_id,
+        cuisine: query.cuisine ?? null,
+        budget_band: query.budget_band ?? me.preferences.budget_band,
+      });
+
+      if (!selectedWindow) {
+        return mergeDiscoveryResults({
+          date: windowsRes.date,
+          mealWindow: null,
+          candidates: providerRes.candidates,
+          ranked: null,
+          providerMode: providerRes.provider_mode,
+          freshness: providerRes.freshness,
+        });
+      }
+
+      const ranked = await deps.downstream.rankWithIntelligence({
+        mealWindow: selectedWindow,
+        filters: {
+          budget_band: query.budget_band ?? me.preferences.budget_band,
+          max_budget_minor: me.preferences.max_budget_minor,
+          cuisines: query.cuisine
+            ? [query.cuisine]
+            : me.preferences.cuisine_preferences,
+          dietary_tags: me.preferences.dietary_preferences,
+          area_id: query.area_id ?? me.user.campus_zone_id,
+        },
+        candidates: providerRes.candidates,
+        providerMode: providerRes.provider_mode,
+      });
+
+      return mergeDiscoveryResults({
+        date: windowsRes.date,
+        mealWindow: selectedWindow,
+        candidates: providerRes.candidates,
+        ranked,
+        providerMode: providerRes.provider_mode,
+        freshness: providerRes.freshness,
+      });
+    }
+  );
+}

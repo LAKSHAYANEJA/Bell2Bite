@@ -1,0 +1,96 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadConfig } from '../../dist/config.js';
+import { signJwt, verifyJwt } from '../../dist/auth.js';
+import { deterministicFallbackRank } from '../../dist/domains/discovery/client.js';
+
+describe('Auth JWT & Bounded Discovery Fallback', () => {
+  const config = loadConfig({
+    NODE_ENV: 'test',
+    JWT_SECRET: 'unit-test-secret-key-at-least-32-chars',
+  });
+
+  it('signs and verifies HS256 JWTs and rejects tampered or expired tokens', () => {
+    const token = signJwt(
+      { sub: '11111111-1111-4111-8111-111111111101', role: 'student' },
+      config,
+      3600
+    );
+    const claims = verifyJwt(token, config);
+    assert.equal(claims.sub, '11111111-1111-4111-8111-111111111101');
+    assert.equal(claims.role, 'student');
+
+    const tampered = `${token.slice(0, -4)}xxxx`;
+    assert.throws(() => verifyJwt(tampered, config));
+
+    const expired = signJwt(
+      { sub: '11111111-1111-4111-8111-111111111101', role: 'student' },
+      config,
+      -10
+    );
+    assert.throws(() => verifyJwt(expired, config));
+  });
+
+  it('ranks candidates deterministically with reason codes when Intelligence fallback activates', () => {
+    const ranked = deterministicFallbackRank({
+      mealWindow: {
+        id: 'win_1',
+        start: '12:40',
+        end: '13:15',
+        start_at: '2026-12-15T12:40:00+05:30',
+        end_at: '2026-12-15T13:15:00+05:30',
+        available_minutes: 35,
+        next_class_at: '13:30',
+        next_class_start_at: '2026-12-15T13:30:00+05:30',
+        next_class_label: 'MA204',
+        safety_buffer_minutes: 15,
+        calculation_version: '1.0',
+      },
+      filters: {
+        budget_band: '100_200',
+        max_budget_minor: 18000,
+        cuisines: ['south_indian'],
+        dietary_tags: ['veg'],
+        area_id: 'south_gate',
+      },
+      candidates: [
+        {
+          candidate_id: 'slow_overbudget',
+          name: 'Slow Place',
+          cuisines: ['pizza'],
+          dietary_tags: ['veg'],
+          estimated_price_minor: 36000,
+          currency: 'INR',
+          budget_band: '350_plus',
+          estimated_total_minutes: 45,
+          area_id: 'hostel_zone',
+          is_available: true,
+          freshness: 'demo_fixture',
+          provider_updated_at: null,
+          provider_url: null,
+        },
+        {
+          candidate_id: 'fast_fit',
+          name: 'Udupi Express',
+          cuisines: ['south_indian'],
+          dietary_tags: ['veg'],
+          estimated_price_minor: 9000,
+          currency: 'INR',
+          budget_band: 'under_100',
+          estimated_total_minutes: 20,
+          area_id: 'south_gate',
+          is_available: true,
+          freshness: 'demo_fixture',
+          provider_updated_at: null,
+          provider_url: null,
+        },
+      ],
+    });
+
+    assert.equal(ranked.fallback_used, true);
+    assert.equal(ranked.ranked_candidates[0].candidate_id, 'fast_fit');
+    assert.equal(ranked.ranked_candidates[0].score_band, 'high');
+    assert.ok(ranked.ranked_candidates[0].reason_codes.includes('fits_time_window'));
+    assert.ok(ranked.ranked_candidates[0].reason_codes.includes('within_budget'));
+  });
+});

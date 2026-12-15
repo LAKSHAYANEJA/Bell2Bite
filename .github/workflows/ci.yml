@@ -1,0 +1,84 @@
+name: Bell2Bite Platform CI (Person 1)
+
+on:
+  push:
+    branches: [main, 'feat/person1-*']
+  pull_request:
+    branches: [main]
+
+jobs:
+  contracts-and-core-api:
+    name: Contracts, Core API, Privacy & Integration Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: bell2bite
+          POSTGRES_PASSWORD: bell2bite_ci_password
+          POSTGRES_DB: bell2bite_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://bell2bite:bell2bite_ci_password@localhost:5432/bell2bite_test
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-only-secret-key-at-least-32-characters-long
+      CRAVEGRAPH_AGGREGATION_SALT: ci-only-cravegraph-salt-at-least-32-chars
+      ALLOW_DEMO_AUTH: "true"
+      AUTH_MODE: demo_enabled
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck & build workspaces
+        run: npm run typecheck && npm run build
+
+      - name: Validate Python contract module syntax
+        run: python3 -m py_compile packages/contracts/python/bell2bite_contracts/__init__.py packages/contracts/python/bell2bite_contracts/models.py
+
+      - name: Run database migrations & seeds
+        run: npm run db:migrate && npm run db:seed
+
+      - name: Run contract & unit tests
+        run: npm run test:contracts && npm run test:unit
+
+      - name: Run PostgreSQL/Redis integration & privacy tests
+        run: npm run test:integration && npm run test:privacy
+
+      - name: Run Core API E2E journey tests
+        run: npm run test:e2e
+
+      - name: Secret hygiene scan (block accidental .env or private keys)
+        run: |
+          if git ls-files | grep -E '(^\.env$|\.pem$|\.key$)'; then
+            echo "Forbidden secret file tracked in git!"
+            exit 1
+          fi

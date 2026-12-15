@@ -1,0 +1,111 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "BELL2BITE Intelligence API (Person 2 Boundary)",
+    "version": "1.0.0",
+    "description": "Stateless ranking and constrained natural-language filter interpretation contract owned by Person 2. Never owns transactional state, timetable math, permissions, or order submission."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8000",
+      "description": "Local FastAPI Intelligence Service"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Service health check (no secrets)",
+        "responses": {
+          "200": {
+            "description": "Healthy",
+            "content": {
+              "application/json": {
+                "example": {
+                  "status": "ok",
+                  "service": "intelligence",
+                  "version": "1.0.0"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/recommendations/rank": {
+      "post": {
+        "summary": "Rank restaurant candidates within a meal window",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["meal_window", "filters", "candidates", "freshness_context"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ranked candidates with structured reason codes",
+            "content": {
+              "application/json": {
+                "example": {
+                  "ranked_candidates": [
+                    {
+                      "candidate_id": "rest_123",
+                      "score_band": "high",
+                      "reason_codes": ["fits_time_window", "within_budget"],
+                      "estimated_total_minutes": 22,
+                      "freshness": "demo_fixture"
+                    }
+                  ],
+                  "model_version": "baseline-rules-v1",
+                  "fallback_used": false,
+                  "generated_at": "2026-12-15T07:10:00Z"
+                }
+              }
+            }
+          },
+          "400": { "description": "Validation error" },
+          "429": { "description": "Rate limited" }
+        }
+      }
+    },
+    "/v1/assistant/interpret": {
+      "post": {
+        "summary": "Interpret user natural-language filter request against allowlisted intents",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["user_text", "allowed_context", "allowed_intents"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Structured filters or safe rejection without transaction execution",
+            "content": {
+              "application/json": {
+                "example": {
+                  "intent": "filter_budget",
+                  "structured_filters": {
+                    "budget_band": "under_100",
+                    "cuisines": ["south_indian"],
+                    "dietary_tags": ["veg"]
+                  },
+                  "clarification_needed": false,
+                  "safe_response": "Filtering vegetarian South Indian options under ₹100."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

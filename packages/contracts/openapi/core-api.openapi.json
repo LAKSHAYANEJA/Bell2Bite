@@ -1,0 +1,53 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "BELL2BITE Core API (Person 1)",
+    "version": "1.0.0",
+    "description": "Canonical transactional platform API for BELL2BITE, AFTERCLASS, and CRAVEGRAPH. Served dynamically with full live schemas at /openapi.json and /docs."
+  },
+  "servers": [
+    { "url": "http://localhost:4000", "description": "Local Fastify Core API" },
+    { "url": "http://localhost:4010", "description": "Mock Core API Server" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    }
+  },
+  "security": [{ "bearerAuth": [] }],
+  "paths": {
+    "/health": { "get": { "security": [], "summary": "Liveness check", "responses": { "200": { "description": "OK" } } } },
+    "/ready": { "get": { "security": [], "summary": "PostgreSQL + Redis readiness check", "responses": { "200": { "description": "Ready" }, "503": { "description": "Dependency unavailable" } } } },
+    "/metrics": { "get": { "security": [], "summary": "Prometheus telemetry", "responses": { "200": { "description": "Metrics text" } } } },
+    "/v1/auth/demo-session": { "post": { "security": [], "summary": "Issue demo JWT when ALLOW_DEMO_AUTH=true", "responses": { "200": { "description": "Demo session token" } } } },
+    "/v1/me": { "get": { "summary": "Current user profile, preferences, and revocable consent state", "responses": { "200": { "description": "MeResponse" } } } },
+    "/v1/me/preferences": { "put": { "summary": "Update food/budget/buffer preferences", "responses": { "200": { "description": "Updated MeResponse" } } } },
+    "/v1/me/consent": { "patch": { "summary": "Grant or revoke purpose-specific consent flags", "responses": { "200": { "description": "Updated MeResponse" } } } },
+    "/v1/timetable": {
+      "get": { "summary": "Fetch user weekly recurring timetable", "responses": { "200": { "description": "TimetableResponse" } } },
+      "put": { "summary": "Replace validated weekly slots and increment timetable version", "responses": { "200": { "description": "TimetableResponse" } } }
+    },
+    "/v1/meal-windows": { "get": { "summary": "Calculate deterministic meal windows with safety buffer for date=YYYY-MM-DD", "responses": { "200": { "description": "MealWindowsResponse" } } } },
+    "/v1/discovery/restaurants": { "get": { "summary": "Time-aware restaurant discovery via bounded Intelligence/Provider adapter with honest freshness", "responses": { "200": { "description": "DiscoveryRestaurantsResponse" } } } },
+    "/v1/open-tables": {
+      "get": { "summary": "Discover privacy-safe Open Tables with pagination and deterministic sort", "responses": { "200": { "description": "OpenTableListResponse" } } },
+      "post": { "summary": "Create a host-owned Open Table", "responses": { "201": { "description": "OpenTableDetail" } } }
+    },
+    "/v1/open-tables/{id}": { "get": { "summary": "Fetch Open Table detail with role-gated venue note and join requests", "responses": { "200": { "description": "OpenTableDetail" } } } },
+    "/v1/open-tables/{id}/cancel": { "post": { "summary": "Host cancels Open Table and cascades pending/accepted requests", "responses": { "200": { "description": "OpenTableDetail" } } } },
+    "/v1/open-tables/{id}/requests": { "post": { "summary": "Create pending join request enforcing capacity, duplicates, and blocks", "responses": { "201": { "description": "JoinRequest" } } } },
+    "/v1/open-tables/{id}/requests/{requestId}": { "patch": { "summary": "Host accept/decline or requester cancel join request atomically", "responses": { "200": { "description": "JoinRequest" } } } },
+    "/v1/moderation/blocks": {
+      "get": { "summary": "List blocked users", "responses": { "200": { "description": "Block list" } } },
+      "post": { "summary": "Block a user", "responses": { "201": { "description": "Blocked" } } }
+    },
+    "/v1/moderation/blocks/{blockedUserId}": { "delete": { "summary": "Unblock a user", "responses": { "204": { "description": "Unblocked" } } } },
+    "/v1/moderation/reports": { "post": { "summary": "Submit abuse report", "responses": { "201": { "description": "AbuseReportResponse" } } } },
+    "/v1/events": { "post": { "summary": "Consent-aware coarse interaction event ingestion", "responses": { "202": { "description": "EventIngestResponse" } } } },
+    "/v1/cravegraph/insights": { "get": { "summary": "Cohort-protected aggregate campus demand insights", "responses": { "200": { "description": "CraveGraphInsightsResponse" } } } }
+  }
+}

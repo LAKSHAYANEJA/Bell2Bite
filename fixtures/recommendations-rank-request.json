@@ -1,0 +1,43 @@
+{
+  "meal_window": {
+    "id": "win_2026-12-15_1240_1315",
+    "start": "12:40",
+    "end": "13:15",
+    "start_at": "2026-12-15T12:40:00+05:30",
+    "end_at": "2026-12-15T13:15:00+05:30",
+    "available_minutes": 35,
+    "next_class_at": "13:30",
+    "next_class_start_at": "2026-12-15T13:30:00+05:30",
+    "next_class_label": "MA204 Probability",
+    "safety_buffer_minutes": 15,
+    "calculation_version": "1.0"
+  },
+  "filters": {
+    "budget_band": "100_200",
+    "max_budget_minor": 18000,
+    "cuisines": ["south_indian"],
+    "dietary_tags": ["veg"],
+    "area_id": "south_gate"
+  },
+  "candidates": [
+    {
+      "candidate_id": "rest_123",
+      "name": "Udupi Campus Express",
+      "cuisines": ["south_indian"],
+      "dietary_tags": ["veg"],
+      "estimated_price_minor": 9000,
+      "currency": "INR",
+      "budget_band": "under_100",
+      "estimated_total_minutes": 22,
+      "area_id": "south_gate",
+      "is_available": true,
+      "freshness": "provider_live",
+      "provider_updated_at": "2026-12-15T07:09:00Z",
+      "provider_url": null
+    }
+  ],
+  "freshness_context": {
+    "provider_mode": "live_mcp",
+    "fetched_at": "2026-12-15T07:09:30Z"
+  }
+}

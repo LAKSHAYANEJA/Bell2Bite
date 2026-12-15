@@ -1,0 +1,26 @@
+{
+  "user": {
+    "id": "11111111-1111-4111-8111-111111111101",
+    "display_name": "Maya K.",
+    "campus_zone_id": "north_quad",
+    "role": "student",
+    "status": "active",
+    "created_at": "2026-12-15T06:00:00Z"
+  },
+  "preferences": {
+    "cuisine_preferences": ["south_indian", "north_indian", "bowls"],
+    "budget_band": "100_200",
+    "max_budget_minor": 18000,
+    "currency": "INR",
+    "dietary_preferences": ["veg"],
+    "default_safety_buffer_minutes": 15,
+    "default_min_window_minutes": 15
+  },
+  "consent": {
+    "analytics_consent": true,
+    "analytics_consent_updated_at": "2026-12-15T06:05:00Z",
+    "social_visibility_opt_in": true,
+    "ai_assist_consent": false,
+    "consent_version": "v1"
+  }
+}
