@@ -1,0 +1,15 @@
+﻿bell2bite_intelligence_call_duration_ms_count{outcome="success"} 1246
+bell2bite_provider_call_duration_ms_count{mode="live_mcp",outcome="success"} 1246
+bell2bite_cache_operations_total{cache="auth_user",result="miss"} 11
+bell2bite_cache_operations_total{cache="timetable",result="miss"} 2039
+bell2bite_cache_operations_total{cache="meal_windows",result="miss"} 975
+bell2bite_cache_operations_total{cache="timetable",result="hit"} 8207
+bell2bite_cache_operations_total{cache="meal_windows",result="hit"} 4148
+bell2bite_cache_operations_total{cache="auth_user",result="hit"} 19235
+bell2bite_cache_operations_total{cache="open_tables",result="miss"} 12
+bell2bite_cache_operations_total{cache="open_tables",result="hit"} 3865
+bell2bite_cache_operations_total{cache="cravegraph_insights",result="miss"} 10
+bell2bite_cache_operations_total{cache="cravegraph_insights",result="hit"} 3867
+bell2bite_db_pool_connections{state="total"} 20
+bell2bite_db_pool_connections{state="idle"} 20
+bell2bite_db_pool_connections{state="waiting"} 0
