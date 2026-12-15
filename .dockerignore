@@ -1,0 +1,15 @@
+.git
+.github
+.env
+.env.*
+node_modules
+**/node_modules
+**/.venv
+**/__pycache__
+**/dist
+.next
+*.pdf
+*.log
+tmp
+.pgdata
+tests/load/results

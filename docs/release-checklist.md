@@ -14,7 +14,7 @@
 - [x] Reproducible seed & demo reset scripts (`npm run db:seed`, `npm run db:reset`).
 - [x] No critical transactional state stored only in Redis.
 - [x] `docker-compose.yml` validated (`docker compose config -q` exit `0`), `.env.example`, `/health`, `/ready`, `/metrics` configured.
-- [ ] **PENDING USER ACTION (Docker Engine):** Full `docker compose up --build` container build, restart persistence, and in-container HTTP verification not yet run because Docker Desktop Engine is stopped on this Windows host.
+- [ ] **PENDING CLOUD CI RUN (GitHub Actions):** Full `docker compose build`, PostgreSQL/Redis container startup, container migrations/seeds, `/ready`, container restart persistence, and live HTTP checks are configured in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (`BELL2BITE Cloud Verification`) so Docker Desktop stays closed locally; awaiting push/Actions run completion.
 - [x] No `.env`, tokens, private keys, student records, or unredacted logs in git.
 
 ## 3. Domain & Safety Gates (Zero P0/P1 Defects)
