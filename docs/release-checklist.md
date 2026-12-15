@@ -7,31 +7,29 @@
 ## 1. Contract & Ownership Gates
 - [x] Ownership boundaries recorded in `README.md` and directory READMEs (`apps/web`, `services/intelligence`, `integrations/swiggy-mcp`).
 - [x] Canonical Zod contracts, Python Pydantic v2 models, OpenAPI 3.1 specs, JSON fixtures, and mock server committed in `packages/contracts/` and `fixtures/`.
-- [x] Shared JSON examples validated identically in TS and Python schemas.
+- [x] Shared JSON examples and negative rejections verified in BOTH TypeScript Zod (`npm run test:contracts` — 4/4) AND Python Pydantic v2 (`test_contracts.py` on Python 3.10 + `pydantic 2.14.4` — 3/3).
 
 ## 2. Database & Infrastructure Gates
 - [x] Versioned SQL migrations run cleanly on a fresh database (`npm run db:migrate`).
 - [x] Reproducible seed & demo reset scripts (`npm run db:seed`, `npm run db:reset`).
 - [x] No critical transactional state stored only in Redis.
-- [x] Docker Compose + `.env.example` + `/health` + `/ready` + `/metrics` configured.
+- [x] `docker-compose.yml` validated (`docker compose config -q` exit `0`), `.env.example`, `/health`, `/ready`, `/metrics` configured.
+- [ ] **PENDING CLOUD CI RUN (GitHub Actions):** Full `docker compose build`, PostgreSQL/Redis container startup, container migrations/seeds, `/ready`, container restart persistence, and live HTTP checks are configured in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (`BELL2BITE Cloud Verification`) so Docker Desktop stays closed locally; awaiting push/Actions run completion.
 - [x] No `.env`, tokens, private keys, student records, or unredacted logs in git.
 
 ## 3. Domain & Safety Gates (Zero P0/P1 Defects)
 - [x] Meal-window engine handles overlapping classes, back-to-back slots, short gaps below buffer, IANA timezones/DST, and missing/empty timetables.
-- [x] Open Table capacity enforced transactionally with `SELECT ... FOR UPDATE` + DB constraints (concurrent accept cannot exceed capacity).
+- [x] Open Table capacity enforced transactionally with `SELECT ... FOR UPDATE` + DB constraints (2-way and 10-way concurrent accepts strictly prevent overbooking).
 - [x] Host-only accept/decline/cancel permissions enforced server-side.
 - [x] Blocklist and abuse reporting enforced; private fields (`venue_note`, `auth_subject`, timetable slots) never leak in public discovery responses.
-- [x] `analytics_consent` revocation immediately prevents subsequent `food_interaction_events` capture.
-- [x] CRAVEGRAPH suppresses cohorts with `< 10` distinct actors or `< 10` events and marks synthetic data honestly.
-- [x] FastAPI / MCP failures degrade cleanly via bounded deadlines & circuit breaker without taking down timetable or Open Tables.
+- [x] `analytics_consent` revocation immediately stops DB writes to `food_interaction_events`.
+- [x] CRAVEGRAPH suppresses cohorts with `< 10` distinct actors or `< 10` events AND keeps `suppressed_buckets_count` invariant across narrow sub-filters (defeating presence/query differencing).
+- [x] Redis outage, PostgreSQL outage (`/ready` `503`), Intelligence timeout, and circuit-breaker failures verified cleanly without crashing core routes.
 
-## 4. Test & Benchmark Gates
-- [x] Contract validation tests pass (`npm run test:contracts` — 4/4 passed).
-- [x] Unit tests pass (`npm run test:unit` — 15/15 passed across timetable, Open Table state machine, CRAVEGRAPH privacy, auth & fallback).
-- [x] Real PostgreSQL + Redis integration & privacy tests pass (`npm run test:integration` — 6/6 passed; `npm run test:privacy` — 3/3 passed).
-- [x] Core API E2E journey tests pass (`npm run test:e2e` — 2/2 suites passed, live HTTP + Mock Server).
-- [x] k6 load tests executed against PostgreSQL 18 + Redis + Fastify Core API:
-  - Unit benchmark (`calculateMealWindows`, `1,000` runs, 12 slots): `p50 = 0.2269 ms`, `p95 = 0.5439 ms`, `p99 = 0.9280 ms` (target `< 50 ms`).
-  - Smoke (`10` VUs, `1,817` requests, `177.88 req/s`, `0.00%` error): `cached_core_read_ms p95 = 11.57 ms`, `timetable_calc_ms p95 = 12.73 ms`, `open_table_discovery_ms p95 = 14.00 ms`.
-  - Normal (`100` VUs, `16,409` requests, `1,070.78 req/s`, `0.00%` error): `cached_core_read_ms p95 = 76.24 ms`, `open_table_discovery_ms p95 = 76.30 ms`, `timetable_calc_ms HTTP p95 = 101.51 ms`.
-  - Stress (`0->100->500->0` VUs, `54,805` requests, `1,560.12 req/s`, `0.00%` error): `cached_core_read_ms p95 = 192.67 ms`, `open_table_discovery_ms p95 = 184.64 ms`, `timetable_calc_ms HTTP p95 = 219.03 ms`, DB pool waiting = `0`.
+## 4. Test & Benchmark Gates (Raw Outputs Saved in `tests/load/results/`)
+- [x] Contract parity tests pass (TS `4/4`, Python Pydantic `3/3`).
+- [x] Unit tests pass (`npm run test:unit` — `15/15`).
+- [x] PostgreSQL + Redis integration & resilience tests pass (`npm run test:integration` — `11/11`).
+- [x] Privacy & anti-differencing audit tests pass (`npm run test:privacy` — `4/4`).
+- [x] E2E Core API & Mock Server tests pass (`npm run test:e2e` — `2/2` suites).
+- [x] Load, rate-limit, DB-write mix, and 1,000-VU stress runs executed on local `i5-8250U / 7.91 GB RAM` with raw outputs recorded in `tests/load/results/`.

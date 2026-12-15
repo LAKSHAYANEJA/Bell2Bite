@@ -13,7 +13,7 @@
   },
   "scripts": {
     "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "typecheck": "npm --workspace=@bell2bite/contracts run build && npm run typecheck --workspaces --if-present",
     "dev:core-api": "npm --workspace=@bell2bite/core-api run dev",
     "start:core-api": "npm --workspace=@bell2bite/core-api run start",
     "mock:api": "node fixtures/mock-server.mjs",
