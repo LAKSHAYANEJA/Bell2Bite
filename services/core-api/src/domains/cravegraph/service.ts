@@ -175,30 +175,51 @@ export async function getCraveGraphInsights(
 
   const filterSql = baseConditions.length > 0 ? `AND ${baseConditions.join(' AND ')}` : '';
 
-  const countsRes = await db.query<{
-    visible_total: number;
-    suppressed_total: number;
-  }>(
+  // Compute suppressed_buckets_count strictly at period/synthetic granularity
+  // (ignoring narrow sub-filters like cuisine/area/budget/time_bucket) so attackers
+  // cannot probe narrow slices as a presence-differencing oracle for <10 cohorts.
+  const suppressedConditions: string[] = [];
+  const suppressedParams: unknown[] = [threshold];
+  let sIdx = 2;
+  if (filters.period) {
+    suppressedConditions.push(`period = $${sIdx}`);
+    suppressedParams.push(filters.period);
+    sIdx += 1;
+  }
+  if (!filters.include_synthetic) {
+    suppressedConditions.push(`is_synthetic = false`);
+  }
+  const suppressedFilterSql =
+    suppressedConditions.length > 0 ? `AND ${suppressedConditions.join(' AND ')}` : '';
+
+  const visibleCountRes = await db.query<{ visible_total: number }>(
     `
-    SELECT
-      COUNT(*) FILTER (
-        WHERE is_suppressed = false
-          AND distinct_actor_count >= $1
-          AND raw_event_count >= $1
-      )::int AS visible_total,
-      COUNT(*) FILTER (
-        WHERE is_suppressed = true
-           OR distinct_actor_count < $1
-           OR raw_event_count < $1
-      )::int AS suppressed_total
+    SELECT COUNT(*)::int AS visible_total
     FROM demand_aggregates
-    WHERE 1=1 ${filterSql}
+    WHERE is_suppressed = false
+      AND distinct_actor_count >= $1
+      AND raw_event_count >= $1
+      ${filterSql}
   `,
     params
   );
 
-  const visibleTotal = countsRes.rows[0]?.visible_total ?? 0;
-  const suppressedTotal = countsRes.rows[0]?.suppressed_total ?? 0;
+  const suppressedCountRes = await db.query<{ suppressed_total: number }>(
+    `
+    SELECT COUNT(*)::int AS suppressed_total
+    FROM demand_aggregates
+    WHERE (
+      is_suppressed = true
+      OR distinct_actor_count < $1
+      OR raw_event_count < $1
+    )
+    ${suppressedFilterSql}
+  `,
+    suppressedParams
+  );
+
+  const visibleTotal = visibleCountRes.rows[0]?.visible_total ?? 0;
+  const suppressedTotal = suppressedCountRes.rows[0]?.suppressed_total ?? 0;
 
   const listParams = [...params, filters.limit, filters.offset];
   const rowsRes = await db.query<AggregateRow>(
@@ -253,7 +274,7 @@ export async function getCraveGraphInsights(
     suppression_summary: {
       min_cohort_threshold: threshold,
       suppressed_buckets_count: suppressedTotal,
-      note: `Buckets with fewer than ${threshold} distinct actors or ${threshold} events are suppressed to prevent re-identification.`,
+      note: `Buckets with fewer than ${threshold} distinct actors or ${threshold} events are suppressed to prevent re-identification. Count is reported at period granularity only (invariant to narrow sub-filters to prevent presence differencing).`,
     },
   };
 

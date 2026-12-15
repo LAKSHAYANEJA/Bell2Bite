@@ -121,3 +121,119 @@ Defined in [`packages/contracts/openapi/intelligence-api.openapi.json`](../packa
 - `POST /v1/recommendations/rank`: Takes `meal_window`, `filters`, `candidates[]`, `freshness_context`; returns `ranked_candidates[]` with `score_band`, `reason_codes[]`, `estimated_total_minutes`, `freshness`, `model_version`, `fallback_used`, `generated_at`.
 - `POST /v1/assistant/interpret`: Takes `user_text`, `allowed_context`, `allowed_intents[]`; returns `intent`, `structured_filters`, `clarification_needed`, `safe_response`. Cannot mutate transactions.
 - `GET /health`: Service health & version without secrets.
+
+---
+
+## 4. Canonical Request, Response & Error Examples (Person 2 Reference)
+
+All examples below match the frozen fixtures in [`fixtures/`](../fixtures) and validate identically against TypeScript Zod and Python Pydantic v2 schemas.
+
+### 4.1 `GET /v1/meal-windows?date=2026-12-15` (`200 OK`)
+```json
+{
+  "date": "2026-12-15",
+  "timezone": "Asia/Kolkata",
+  "weekday": "tue",
+  "status": "calculated",
+  "calculation_version": "1.0",
+  "timetable_version": 2,
+  "cache_hit": false,
+  "computed_at": "2026-12-15T07:05:00Z",
+  "windows": [
+    {
+      "id": "win_2026-12-15_1240_1315",
+      "start": "12:40",
+      "end": "13:15",
+      "start_at": "2026-12-15T12:40:00+05:30",
+      "end_at": "2026-12-15T13:15:00+05:30",
+      "available_minutes": 35,
+      "next_class_at": "13:30",
+      "next_class_start_at": "2026-12-15T13:30:00+05:30",
+      "next_class_label": "MA204 Probability",
+      "safety_buffer_minutes": 15,
+      "calculation_version": "1.0"
+    }
+  ],
+  "short_gaps": [
+    {
+      "start": "15:00",
+      "end": "15:10",
+      "raw_minutes": 10,
+      "usable_minutes": 0,
+      "next_class_at": "15:10",
+      "reason": "below_safety_buffer"
+    }
+  ]
+}
+```
+
+### 4.2 `GET /v1/open-tables` (`200 OK`) & `POST /v1/open-tables` (`201 Created`)
+Create request:
+```json
+{
+  "title": "Quick Masala Dosa at South Gate",
+  "start_at": "2026-12-15T12:45:00+05:30",
+  "end_at": "2026-12-15T13:15:00+05:30",
+  "area_id": "south_gate",
+  "cuisine": "south_indian",
+  "budget_band": "under_100",
+  "capacity": 4,
+  "visibility": "campus_opt_in",
+  "house_rules": "Prompt meetup before 13:30 class; split bills cleanly.",
+  "venue_note": "Meet at Udupi Corner counter #2 under the green awning."
+}
+```
+Note: `GET /v1/open-tables` omits `venue_note`; `GET /v1/open-tables/{id}` returns `venue_note` and `accepted_participants[]` only to the host and accepted participants.
+
+### 4.3 `POST /v1/events` (`202 Accepted`) & `GET /v1/cravegraph/insights` (`200 OK`)
+Consent-revoked response (`202 Accepted`):
+```json
+{
+  "recorded": false,
+  "event_id": null,
+  "reason": "analytics_consent_not_granted",
+  "time_bucket": null,
+  "coarse_area": "north_quad"
+}
+```
+Cohort-protected insight response (`200 OK`):
+```json
+{
+  "items": [
+    {
+      "id": "55555555-5555-4555-8555-555555555501",
+      "period": "2026-W51",
+      "cohort_key": "south_gate",
+      "coarse_area": "south_gate",
+      "area_label": "South Gate",
+      "cuisine": "south_indian",
+      "time_bucket": "lunch_12_14",
+      "budget_band": "under_100",
+      "count_band": "25-49",
+      "cohort_size_band": "10-24",
+      "source": "synthetic_demo",
+      "source_version": "cravegraph-agg-v1",
+      "is_synthetic": true,
+      "freshness": "synthetic_fixture",
+      "computed_at": "2026-12-15T07:00:00Z",
+      "limitations": "Synthetic demo aggregate seeded for MVP demonstration. Cohorts under 10 distinct actors are suppressed."
+    }
+  ],
+  "pagination": { "limit": 20, "offset": 0, "total": 1, "has_more": false },
+  "sort": "period_desc_cohort_asc",
+  "suppression_summary": {
+    "min_cohort_threshold": 10,
+    "suppressed_buckets_count": 2,
+    "note": "Buckets with fewer than 10 distinct actors or 10 events are suppressed to prevent re-identification. Count is reported at period granularity only (invariant to narrow sub-filters to prevent presence differencing)."
+  }
+}
+```
+
+### 4.4 Canonical Error Examples (`fixtures/errors.json`)
+- **400 `VALIDATION_ERROR`**: `{ "error": { "code": "VALIDATION_ERROR", "message": "Request validation failed.", "request_id": "req_demo_val_001", "details": [{ "field": "end_time", "issue": "end_time must be strictly after start_time" }] } }`
+- **401 `UNAUTHENTICATED`**: `{ "error": { "code": "UNAUTHENTICATED", "message": "Missing or invalid Bearer token.", "request_id": "req_demo_auth_001", "details": [] } }`
+- **403 `FORBIDDEN`**: `{ "error": { "code": "FORBIDDEN", "message": "Only the Open Table host can accept or decline requests.", "request_id": "req_demo_forb_001", "details": [] } }`
+- **404 `NOT_FOUND`**: `{ "error": { "code": "NOT_FOUND", "message": "Open Table not found.", "request_id": "req_demo_404_001", "details": [] } }`
+- **409 `CONFLICT`**: `{ "error": { "code": "CONFLICT", "message": "Open Table has reached maximum capacity.", "request_id": "req_demo_409_001", "details": [{ "field": "capacity", "issue": "table_full" }] } }`
+- **429 `RATE_LIMITED`**: `{ "error": { "code": "RATE_LIMITED", "message": "Too many requests. Please retry after 60 seconds.", "request_id": "req_demo_429_001", "details": [] } }`
+- **504 `UPSTREAM_TIMEOUT`**: `{ "error": { "code": "UPSTREAM_TIMEOUT", "message": "Intelligence service exceeded deadline.", "request_id": "req_demo_504_001", "details": [] } }`

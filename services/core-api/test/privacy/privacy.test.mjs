@@ -118,4 +118,89 @@ describe('Privacy, PII Minimisation & Security Boundary Audit', () => {
       await prodCtx.app.close();
     }
   });
+
+  it('prevents CRAVEGRAPH query differencing on narrow sub-filters and enforces DB-level consent revocation', async () => {
+    // 1. Probing a known suppressed cell vs a nonexistent cell must yield identical
+    //    items ([]), total (0), and period-level suppressed_buckets_count (zero oracle leakage).
+    const probeSuppressed = await ctx.app.inject({
+      method: 'GET',
+      url: '/v1/cravegraph/insights?period=2026-W51&area_id=hostel_zone&cuisine=pizza&budget_band=350_plus&time_bucket=dinner_19_22',
+      headers: { authorization: `Bearer ${arjunToken}` },
+    });
+    const probeNonexistent = await ctx.app.inject({
+      method: 'GET',
+      url: '/v1/cravegraph/insights?period=2026-W51&area_id=north_quad&cuisine=nonexistent_cuisine&budget_band=350_plus&time_bucket=dinner_19_22',
+      headers: { authorization: `Bearer ${arjunToken}` },
+    });
+
+    assert.equal(probeSuppressed.statusCode, 200);
+    assert.equal(probeNonexistent.statusCode, 200);
+    assert.deepEqual(probeSuppressed.json().items, []);
+    assert.deepEqual(probeNonexistent.json().items, []);
+    assert.equal(probeSuppressed.json().pagination.total, 0);
+    assert.equal(probeNonexistent.json().pagination.total, 0);
+    assert.equal(
+      probeSuppressed.json().suppression_summary.suppressed_buckets_count,
+      probeNonexistent.json().suppression_summary.suppressed_buckets_count
+    );
+
+    // 2. Verify consent revocation immediately prevents DB writes to food_interaction_events
+    const beforeCountRes = await ctx.db.query(
+      'SELECT COUNT(*)::int AS c FROM food_interaction_events'
+    );
+    const beforeCount = beforeCountRes.rows[0].c;
+
+    const revokeRes = await ctx.app.inject({
+      method: 'PATCH',
+      url: '/v1/me/consent',
+      headers: { authorization: `Bearer ${arjunToken}` },
+      payload: { analytics_consent: false },
+    });
+    assert.equal(revokeRes.statusCode, 200);
+
+    const postRevoke = await ctx.app.inject({
+      method: 'POST',
+      url: '/v1/events',
+      headers: { authorization: `Bearer ${arjunToken}` },
+      payload: {
+        event_type: 'restaurant_clicked',
+        coarse_area: 'hostel_zone',
+        cuisine: 'north_indian',
+      },
+    });
+    assert.equal(postRevoke.statusCode, 202);
+    assert.equal(postRevoke.json().recorded, false);
+
+    const afterRevokeCountRes = await ctx.db.query(
+      'SELECT COUNT(*)::int AS c FROM food_interaction_events'
+    );
+    assert.equal(afterRevokeCountRes.rows[0].c, beforeCount);
+
+    // Re-granting consent resumes capture and writes an audit row
+    const grantRes = await ctx.app.inject({
+      method: 'PATCH',
+      url: '/v1/me/consent',
+      headers: { authorization: `Bearer ${arjunToken}` },
+      payload: { analytics_consent: true },
+    });
+    assert.equal(grantRes.statusCode, 200);
+
+    const postGrant = await ctx.app.inject({
+      method: 'POST',
+      url: '/v1/events',
+      headers: { authorization: `Bearer ${arjunToken}` },
+      payload: {
+        event_type: 'restaurant_clicked',
+        coarse_area: 'hostel_zone',
+        cuisine: 'north_indian',
+      },
+    });
+    assert.equal(postGrant.statusCode, 202);
+    assert.equal(postGrant.json().recorded, true);
+
+    const afterGrantCountRes = await ctx.db.query(
+      'SELECT COUNT(*)::int AS c FROM food_interaction_events'
+    );
+    assert.equal(afterGrantCountRes.rows[0].c, beforeCount + 1);
+  });
 });

@@ -6,5 +6,5 @@ build-backend = "setuptools.build_meta"
 name = "bell2bite-contracts"
 version = "1.0.0"
 description = "Shared Pydantic v2 contract schemas for BELL2BITE Core API and FastAPI Intelligence service"
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 dependencies = ["pydantic>=2.7.0"]
