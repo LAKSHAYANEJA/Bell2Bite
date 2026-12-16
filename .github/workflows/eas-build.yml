@@ -1,0 +1,154 @@
+name: BELL2BITE EAS Cloud Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Target mobile platform
+        type: choice
+        options:
+          - android
+          - ios
+          - all
+        default: android
+      profile:
+        description: EAS build profile from apps/mobile/eas.json
+        type: choice
+        options:
+          - preview
+          - production
+          - development
+        default: preview
+      core_api_url:
+        description: HTTPS Core API base URL (falls back to EXPO_PUBLIC_CORE_API_URL variable/secret)
+        type: string
+        required: false
+        default: ''
+      wait_for_build:
+        description: Wait for EAS build completion and print APK/IPA download link
+        type: boolean
+        default: true
+
+jobs:
+  eas-build:
+    name: Trigger Expo EAS Cloud Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Validate EAS token and API URL configuration
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          INPUT_API_URL: ${{ inputs.core_api_url }}
+          VAR_API_URL: ${{ vars.EXPO_PUBLIC_CORE_API_URL }}
+          SECRET_API_URL: ${{ secrets.EXPO_PUBLIC_CORE_API_URL }}
+          PROFILE: ${{ inputs.profile }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Missing EXPO_TOKEN GitHub Actions secret. Create an Access Token on expo.dev and add it under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          API_URL="${INPUT_API_URL:-${VAR_API_URL:-$SECRET_API_URL}}"
+          if [ "$PROFILE" != "development" ]; then
+            if [ -z "$API_URL" ]; then
+              echo "::error::EXPO_PUBLIC_CORE_API_URL (or workflow input core_api_url) is required for '$PROFILE' builds so the APK points to an HTTPS API."
+              exit 1
+            fi
+            if echo "$API_URL" | grep -qiE '://(localhost|127\.0\.0\.1|10\.0\.2\.2|0\.0\.0\.0)'; then
+              echo "::error::Localhost URLs ($API_URL) are prohibited for '$PROFILE' builds."
+              exit 1
+            fi
+          fi
+          echo "EXPO_PUBLIC_CORE_API_URL=$API_URL" >> "$GITHUB_ENV"
+
+      - name: Install monorepo dependencies & build shared packages
+        run: |
+          npm ci
+          npm run build:shared
+
+      - name: Install EAS CLI
+        run: npm install --global eas-cli@latest
+
+      - name: Verify resolved Expo config
+        working-directory: apps/mobile
+        env:
+          EXPO_NO_TELEMETRY: '1'
+          EXPO_NO_DOTENV: '1'
+        run: |
+          npx expo config --json > /tmp/resolved-expo-config.json
+          node -e "const cfg = JSON.parse(require('fs').readFileSync('/tmp/resolved-expo-config.json', 'utf8')); const id = cfg.extra?.eas?.projectId; if (!id) { console.error('Missing extra.eas.projectId'); process.exit(1); } console.log('Resolved EAS projectId:', id, 'appEnv:', cfg.extra?.appEnv);"
+
+      - name: Sync EAS environment variable and run EAS cloud build
+        working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_NO_TELEMETRY: '1'
+        run: |
+          mkdir -p /tmp/eas-logs
+          set -o pipefail
+          if [ -n "$EXPO_PUBLIC_CORE_API_URL" ]; then
+            eas env:set \
+              --environment "${{ inputs.profile }}" \
+              --name EXPO_PUBLIC_CORE_API_URL \
+              --value "$EXPO_PUBLIC_CORE_API_URL" \
+              --type string \
+              --visibility plaintext \
+              --scope project \
+              --non-interactive 2>&1 | tee /tmp/eas-logs/eas-env.log
+          fi
+          EXTRA_FLAGS=""
+          if [ "${{ inputs.wait_for_build }}" != "true" ]; then
+            EXTRA_FLAGS="--no-wait"
+          fi
+          set +e
+          eas build \
+            --platform "${{ inputs.platform }}" \
+            --profile "${{ inputs.profile }}" \
+            --non-interactive \
+            $EXTRA_FLAGS \
+            --json > /tmp/eas-logs/eas-result.json 2> /tmp/eas-logs/eas-stderr.log
+          status=$?
+          set -e
+          cat /tmp/eas-logs/eas-stderr.log
+          cat /tmp/eas-logs/eas-result.json
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "### EAS Build Failed (exit $status)"
+              echo '```text'
+              tail -n 80 /tmp/eas-logs/eas-stderr.log
+              tail -n 40 /tmp/eas-logs/eas-result.json
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$status"
+          fi
+          node -e '
+            const fs = require("fs");
+            const raw = fs.readFileSync("/tmp/eas-logs/eas-result.json", "utf8");
+            let parsed;
+            try { parsed = JSON.parse(raw); } catch { process.exit(0); }
+            const builds = Array.isArray(parsed) ? parsed : [parsed];
+            const lines = ["### EAS Cloud Build Summary", ""];
+            for (const b of builds) {
+              lines.push(`- **Platform**: ${b.platform || "unknown"} | **Status**: ${b.status || "submitted"}`);
+              if (b.id) lines.push(`  - **Build ID**: \`${b.id}\``);
+              if (b.artifacts?.buildUrl) lines.push(`  - **Download Artifact**: ${b.artifacts.buildUrl}`);
+            }
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          '
+
+      - name: Upload EAS failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eas-build-failure-logs
+          path: /tmp/eas-logs
+          if-no-files-found: ignore

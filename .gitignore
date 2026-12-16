@@ -30,3 +30,17 @@ Thumbs.db
 *.db
 tmp/
 .pgdata/
+
+# Expo / React Native Mobile artifacts & native signing credentials
+.expo/
+web-build/
+expo-env.d.ts
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+*.apk
+*.aab
+*.ipa

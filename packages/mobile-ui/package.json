@@ -1,0 +1,33 @@
+{
+  "name": "@bell2bite/mobile-ui",
+  "version": "1.0.0",
+  "description": "Shared React Native UI primitives for BELL2BITE Mobile consuming @bell2bite/design-tokens.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@bell2bite/design-tokens": "*",
+    "@bell2bite/domain": "*"
+  },
+  "peerDependencies": {
+    "@expo/vector-icons": "*",
+    "react": "*",
+    "react-native": "*",
+    "react-native-reanimated": "*",
+    "react-native-safe-area-context": "*"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.1",
+    "typescript": "^5.8.2"
+  }
+}

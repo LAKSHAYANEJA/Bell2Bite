@@ -45,3 +45,10 @@ Record every material architectural, schema, contract, or scope decision with da
 - **Decision:** Author canonical Zod schemas, OpenAPI 3.1 specs, Python Pydantic v2 models, realistic JSON fixtures, and a runnable mock Core API server (`fixtures/mock-server.mjs`) on Day 1.
 - **Reason:** Eliminates parallel-development blocking so Person 2 can build Next.js screens and FastAPI immediately without waiting for DB-backed endpoints.
 - **Trade-off:** Changes to shared routes/fields require updating schemas, OpenAPI, Pydantic, and fixtures together.
+
+## ADR-007: Unified Mobile Monorepo Integration & EAS Cloud Build Strategy
+- **Date:** 2026-12-16
+- **Owner:** Mobile & Platform Integration
+- **Decision:** Add `apps/mobile` (Expo SDK 58 + Expo Router + React Native + TypeScript), `packages/mobile-ui`, `packages/api-client`, `packages/domain`, and `packages/design-tokens` into the existing `npm` workspaces monorepo, using Expo EAS cloud builds and GitHub Actions (`mobile-ci.yml`) rather than local Android Studio / Xcode emulators.
+- **Reason:** Preserves one shared Core API, one PostgreSQL database, and one canonical `@bell2bite/contracts` interface while respecting the developer machine's tight local disk budget.
+- **Trade-off:** Offline query snapshots live in non-sensitive `AsyncStorage` (with explicit stale/offline badges) while JWTs stay isolated in `expo-secure-store`; local mobile `node_modules` installation can be skipped locally and executed in cloud CI / EAS until ~1.5 GB local disk space is available.

@@ -1,0 +1,27 @@
+{
+  "name": "@bell2bite/domain",
+  "version": "1.0.0",
+  "description": "Platform-neutral domain formatters, enum labels, timezone helpers, and cache-honesty helpers for BELL2BITE clients.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/domain.test.mjs"
+  },
+  "dependencies": {
+    "@bell2bite/contracts": "*",
+    "@bell2bite/design-tokens": "*"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}
