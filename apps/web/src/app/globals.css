@@ -1,0 +1,114 @@
+@import "tailwindcss";
+
+:root {
+  --b2b-navy: #0b132b;
+  --b2b-navy-soft: #142147;
+  --b2b-orange: #f97316;
+  --b2b-amber: #facc15;
+  --b2b-canvas: #f8f7f4;
+}
+
+body {
+  background-color: var(--b2b-canvas);
+  color: #0b132b;
+  font-family: var(--font-jakarta), -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Signature Bell2Bite Clean Elevated Surface */
+.b2b-card {
+  background: #ffffff;
+  border: 1px solid rgba(11, 19, 43, 0.065);
+  border-radius: 1.5rem;
+  box-shadow: 0 10px 30px -14px rgba(11, 19, 43, 0.09);
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 300ms ease;
+}
+
+.b2b-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 20px 38px -14px rgba(11, 19, 43, 0.14);
+  border-color: rgba(249, 115, 22, 0.25);
+}
+
+/* Legacy helpers kept sleek for secondary routes */
+.bezel-outer {
+  background: transparent;
+  padding: 0;
+  border-radius: 1.5rem;
+}
+
+.bezel-inner {
+  background: #ffffff;
+  border: 1px solid rgba(11, 19, 43, 0.065);
+  border-radius: 1.5rem;
+  box-shadow: 0 10px 30px -14px rgba(11, 19, 43, 0.09);
+}
+
+.bezel-dark-outer {
+  background: transparent;
+  padding: 0;
+  border-radius: 2rem;
+}
+
+.bezel-dark-inner {
+  background: linear-gradient(180deg, #152554 0%, #0f1b3f 55%, #0b132b 100%);
+  border-radius: 2rem;
+  box-shadow: 0 24px 54px -16px rgba(11, 19, 43, 0.35);
+}
+
+/* Original Bell2Bite Acoustic Bell-Wave Rings (continuous #152554 top edge for seamless mobile tab dock) */
+.b2b-bell-stage {
+  background:
+    radial-gradient(circle at 86% 48%, rgba(249, 115, 22, 0.14) 0%, transparent 34%),
+    radial-gradient(circle at 86% 48%, transparent 28%, rgba(255, 255, 255, 0.045) 28.4%, transparent 29%),
+    radial-gradient(circle at 86% 48%, transparent 40%, rgba(255, 255, 255, 0.035) 40.4%, transparent 41%),
+    radial-gradient(circle at 86% 48%, transparent 52%, rgba(255, 255, 255, 0.025) 52.4%, transparent 53%),
+    linear-gradient(180deg, #152554 0%, #101d45 55%, #0b132b 100%);
+}
+
+/* Seamless edge-less mask so 3D mascot blends cleanly into backdrop with zero box frame */
+.mascot-blend-mask {
+  -webkit-mask-image: radial-gradient(circle at 50% 46%, rgba(0, 0, 0, 1) 52%, rgba(0, 0, 0, 0) 76%);
+  mask-image: radial-gradient(circle at 50% 46%, rgba(0, 0, 0, 1) 52%, rgba(0, 0, 0, 0) 76%);
+}
+
+.spring-transition {
+  transition: all 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes bellRing {
+  0% { transform: rotate(0deg) scale(1); }
+  20% { transform: rotate(-14deg) scale(1.08); }
+  40% { transform: rotate(12deg) scale(1.08); }
+  60% { transform: rotate(-8deg) scale(1.04); }
+  80% { transform: rotate(5deg) scale(1.02); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+
+.bell-react {
+  transform-origin: 21px 9px;
+}
+
+.group:hover .bell-react,
+.bell-chiming .bell-react {
+  animation: bellRing 0.55s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@keyframes mascotFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+.mascot-float {
+  animation: mascotFloat 4.5s ease-in-out infinite;
+}
