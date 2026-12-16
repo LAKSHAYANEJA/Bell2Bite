@@ -43,11 +43,6 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     orientation: 'portrait',
     userInterfaceStyle: 'light',
     icon: './assets/icon.png',
-    splash: {
-      image: './assets/splash-icon.png',
-      resizeMode: 'contain',
-      backgroundColor: '#FAF7F2',
-    },
     ios: {
       supportsTablet: true,
       bundleIdentifier: 'app.bell2bite.mobile',
@@ -69,6 +64,15 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     plugins: [
       'expo-router',
       'expo-secure-store',
+      [
+        'expo-splash-screen',
+        {
+          image: './assets/splash-icon.png',
+          imageWidth: 200,
+          resizeMode: 'contain',
+          backgroundColor: '#FAF7F2',
+        },
+      ],
     ],
     experiments: {
       typedRoutes: true,

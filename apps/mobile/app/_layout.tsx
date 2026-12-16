@@ -74,7 +74,7 @@ export default function RootLayout() {
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
-          <StatusBar style="dark" backgroundColor={colors.canvas} />
+          <StatusBar style="dark" />
           <RootNavigator />
         </QueryClientProvider>
       </SafeAreaProvider>

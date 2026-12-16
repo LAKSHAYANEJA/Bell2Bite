@@ -3,7 +3,7 @@ import { Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import type { ReportReasonCode } from '@bell2bite/contracts';
-import { Bell2BiteApiError } from '@bell2Bite/api-client';
+import { Bell2BiteApiError } from '@bell2bite/api-client';
 import { colors, radii, spacing, typography } from '@bell2bite/design-tokens';
 import {
   describeClientCacheState,

@@ -2,6 +2,10 @@ import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, typography } from '@bell2bite/design-tokens';
 
+function iconColor(color: unknown): string {
+  return typeof color === 'string' ? color : colors.inkMuted;
+}
+
 export default function TabsLayout() {
   return (
     <Tabs
@@ -26,7 +30,7 @@ export default function TabsLayout() {
         options={{
           title: 'Bell2Bite',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="restaurant-outline" size={size} color={color} />
+            <Ionicons name="restaurant-outline" size={size} color={iconColor(color)} />
           ),
         }}
       />
@@ -35,7 +39,7 @@ export default function TabsLayout() {
         options={{
           title: 'Schedule',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="calendar-outline" size={size} color={color} />
+            <Ionicons name="calendar-outline" size={size} color={iconColor(color)} />
           ),
         }}
       />
@@ -44,7 +48,7 @@ export default function TabsLayout() {
         options={{
           title: 'AfterClass',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="people-outline" size={size} color={color} />
+            <Ionicons name="people-outline" size={size} color={iconColor(color)} />
           ),
         }}
       />
@@ -53,7 +57,7 @@ export default function TabsLayout() {
         options={{
           title: 'Pulse',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="stats-chart-outline" size={size} color={color} />
+            <Ionicons name="stats-chart-outline" size={size} color={iconColor(color)} />
           ),
         }}
       />
@@ -62,7 +66,7 @@ export default function TabsLayout() {
         options={{
           title: 'Profile',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person-circle-outline" size={size} color={color} />
+            <Ionicons name="person-circle-outline" size={size} color={iconColor(color)} />
           ),
         }}
       />
