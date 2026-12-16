@@ -5,23 +5,32 @@
   "description": "BELL2BITE, CRAVEGRAPH, and AFTERCLASS monorepo (Person 1 Platform & Product Engineering deliverables + shared contracts).",
   "workspaces": [
     "packages/contracts",
-    "services/core-api"
+    "packages/design-tokens",
+    "packages/domain",
+    "packages/api-client",
+    "packages/mobile-ui",
+    "services/core-api",
+    "apps/mobile"
   ],
   "engines": {
     "node": ">=22.0.0",
     "npm": ">=10.0.0"
   },
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm --workspace=@bell2bite/contracts run build && npm run typecheck --workspaces --if-present",
+    "build": "npm --workspace=@bell2bite/contracts run build && npm --workspace=@bell2bite/design-tokens run build && npm --workspace=@bell2bite/domain run build && npm --workspace=@bell2bite/api-client run build && npm --workspace=@bell2bite/core-api run build",
+    "typecheck": "npm run build && npm --workspace=@bell2bite/contracts run typecheck && npm --workspace=@bell2bite/design-tokens run typecheck && npm --workspace=@bell2bite/domain run typecheck && npm --workspace=@bell2bite/api-client run typecheck && npm --workspace=@bell2bite/core-api run typecheck",
+    "typecheck:mobile": "npm run build && npm --workspace=@bell2bite/mobile-ui run typecheck && npm --workspace=@bell2bite/mobile run typecheck",
     "dev:core-api": "npm --workspace=@bell2bite/core-api run dev",
     "start:core-api": "npm --workspace=@bell2bite/core-api run start",
+    "start:mobile": "npm --workspace=@bell2bite/mobile run start",
     "mock:api": "node fixtures/mock-server.mjs",
     "db:migrate": "node database/scripts/migrate.mjs",
     "db:seed": "node database/scripts/seed.mjs",
     "db:reset": "node database/scripts/reset-demo.mjs",
     "cravegraph:aggregate": "node database/scripts/aggregate-cravegraph.mjs",
     "test:contracts": "npm --workspace=@bell2bite/contracts test",
+    "test:shared": "npm --workspace=@bell2bite/design-tokens test && npm --workspace=@bell2bite/domain test && npm --workspace=@bell2bite/api-client test",
+    "test:mobile": "npm --workspace=@bell2bite/mobile test",
     "test:unit": "npm --workspace=@bell2bite/core-api run test:unit",
     "test:integration": "npm --workspace=@bell2bite/core-api run test:integration",
     "test:e2e": "node --test tests/e2e/*.test.mjs",

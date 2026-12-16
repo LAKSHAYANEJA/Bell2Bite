@@ -18,6 +18,8 @@ One coherent campus food ecosystem delivered through contract-first parallel exe
 | Infrastructure, Compose, CI, Monitoring | `docker-compose.yml`, `infrastructure/`, `monitoring/`, `.github/` | **Person 1** | Implemented |
 | Unit, Privacy, E2E API & k6 Load Tests | `services/core-api/test/`, `tests/e2e/`, `tests/load/` | **Person 1** | Implemented |
 | Documentation & Release Checklist | `docs/` | **Person 1** (joint review) | Implemented |
+| Shared Design Tokens, Domain & API Client | `packages/design-tokens/`, `packages/domain/`, `packages/api-client/` | **Shared** | Implemented |
+| Mobile App & Native UI (Expo + React Native) | `apps/mobile/`, `packages/mobile-ui/` | **Person 2** | Implemented |
 | Next.js Frontend & UI Primitives | `apps/web/`, `packages/ui/` | **Person 2** | Reserved for P2 |
 | FastAPI Intelligence & Ranking/LLM | `services/intelligence/` | **Person 2** | Reserved for P2 |
 | Swiggy MCP Adapter & Demo Adapter | `integrations/swiggy-mcp/` | **Person 2** | Reserved for P2 |

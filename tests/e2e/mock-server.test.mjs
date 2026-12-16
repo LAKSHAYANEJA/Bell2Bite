@@ -48,4 +48,43 @@ describe('Mock Core API Server for Person 2', () => {
     const errBody = await errRes.json();
     assert.equal(errBody.error.code, 'CONFLICT');
   });
+
+  it('supports demo account switching, moderation blocks/reports, and timetable optimistic concurrency', async () => {
+    const arjunLogin = await fetch(`http://127.0.0.1:${port}/v1/auth/demo-session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ account: 'arjun' }),
+    });
+    assert.equal(arjunLogin.status, 200);
+    const arjunSession = await arjunLogin.json();
+
+    const reportRes = await fetch(`http://127.0.0.1:${port}/v1/moderation/reports`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${arjunSession.access_token}`,
+      },
+      body: JSON.stringify({
+        target_type: 'open_table',
+        target_id: '33333333-3333-4333-8333-333333333301',
+        reason_code: 'misleading_info',
+        details: 'Mock report check',
+      }),
+    });
+    assert.equal(reportRes.status, 201);
+
+    const stalePut = await fetch(`http://127.0.0.1:${port}/v1/timetable`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${arjunSession.access_token}`,
+      },
+      body: JSON.stringify({
+        timezone: 'Asia/Kolkata',
+        expected_version: 999,
+        slots: [],
+      }),
+    });
+    assert.equal(stalePut.status, 409);
+  });
 });

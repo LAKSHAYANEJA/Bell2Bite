@@ -1,0 +1,26 @@
+{
+  "name": "@bell2bite/api-client",
+  "version": "1.0.0",
+  "description": "Shared typed Core API client for BELL2BITE Web and Mobile using @bell2bite/contracts.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/api-client.test.mjs"
+  },
+  "dependencies": {
+    "@bell2bite/contracts": "*",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}

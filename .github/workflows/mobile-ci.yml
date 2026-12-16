@@ -1,0 +1,52 @@
+name: BELL2BITE Mobile & Shared Packages CI
+
+on:
+  push:
+    branches: [main, dev, 'feat/**']
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+jobs:
+  mobile-verify:
+    name: Shared Packages & Expo Mobile Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install monorepo dependencies
+        run: npm ci
+
+      - name: Build & test shared platform-neutral packages
+        run: |
+          npm run build
+          npm --workspace=@bell2bite/contracts test
+          npm --workspace=@bell2bite/design-tokens test
+          npm --workspace=@bell2bite/domain test
+          npm --workspace=@bell2bite/api-client test
+          node --test tests/e2e/mock-server.test.mjs
+
+      - name: Typecheck mobile UI and Expo mobile app
+        run: npm run typecheck:mobile
+
+      - name: Run mobile Jest unit tests
+        run: npm run test:mobile
+
+      - name: Verify EAS config & non-localhost staging guard
+        run: |
+          node -e "const eas = JSON.parse(require('fs').readFileSync('apps/mobile/eas.json', 'utf8')); if (!eas.build?.preview?.android?.buildType) process.exit(1);"
+          EXPO_PUBLIC_APP_ENV=staging EXPO_PUBLIC_CORE_API_URL=https://api-staging.bell2bite.example npx --workspace=@bell2bite/mobile expo config --json > /dev/null
+          if EXPO_PUBLIC_APP_ENV=production EXPO_PUBLIC_CORE_API_URL=http://localhost:4000 npx --workspace=@bell2bite/mobile expo config --json 2>/dev/null; then
+            echo "ERROR: production config allowed localhost!"
+            exit 1
+          fi
+          echo "Non-localhost production/staging config guard verified."
