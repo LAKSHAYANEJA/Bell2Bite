@@ -1,0 +1,249 @@
+{
+  "me": {
+    "id": "usr_jashan_01",
+    "display_name": "Jashanpreet Singh",
+    "campus": "CGC Jhanjeri • Mohali Campus",
+    "dietary": "VEG",
+    "budget_band_inr": 160,
+    "favorite_cuisines": ["North Indian", "Bowls", "South Indian", "Wraps"],
+    "safety_buffer_minutes": 10,
+    "consents": {
+      "afterclass_opt_in": true,
+      "cravegraph_analytics_opt_in": true
+    }
+  },
+  "timetable": [
+    {
+      "id": "slot_1",
+      "weekday": "TUE",
+      "start_time": "09:15",
+      "end_time": "10:15",
+      "course_code": "EC-301",
+      "course_title": "VLSI Design Lab",
+      "building_zone": "Block 3 • ECE"
+    },
+    {
+      "id": "slot_2",
+      "weekday": "TUE",
+      "start_time": "10:25",
+      "end_time": "12:15",
+      "course_code": "CS-304",
+      "course_title": "Embedded Systems & IoT",
+      "building_zone": "Block 2 • Innovation Lab"
+    },
+    {
+      "id": "slot_3",
+      "weekday": "TUE",
+      "start_time": "13:05",
+      "end_time": "14:05",
+      "course_code": "EC-312",
+      "course_title": "Digital Signal Processing",
+      "building_zone": "Block 1 • Lecture Hall"
+    },
+    {
+      "id": "slot_4",
+      "weekday": "TUE",
+      "start_time": "14:15",
+      "end_time": "16:15",
+      "course_code": "PRJ-401",
+      "course_title": "Capstone Prototyping",
+      "building_zone": "Central Tech Hub"
+    }
+  ],
+  "candidates": [
+    {
+      "id": "cand_bowl_express",
+      "restaurant_name": "GreenBowl Campus Kitchen",
+      "area_zone": "Landran Gate • 0.6 km",
+      "cuisines": ["Bowls", "High-Protein", "North Indian"],
+      "is_veg_friendly": true,
+      "rating": 4.5,
+      "prep_minutes": 9,
+      "delivery_minutes": 11,
+      "distance_km": 0.6,
+      "price_for_one_inr": 139,
+      "is_available": true,
+      "source_mode": "demo_swiggy_adapter",
+      "freshness_label": "Demo Fixture • Refreshed 2m ago",
+      "fetched_at": "2026-12-15T12:55:00+05:30",
+      "swiggy_deeplink": "https://www.swiggy.com/",
+      "menu_highlights": [
+        { "id": "m1", "name": "Peri-Peri Paneer Rice Bowl", "price_inr": 139, "is_veg": true, "calories_approx": 540, "prep_minutes": 9, "tags": ["Fastest", "Protein"] },
+        { "id": "m2", "name": "Dal Makhani Mini Combo", "price_inr": 119, "is_veg": true, "calories_approx": 490, "prep_minutes": 8, "tags": ["Budget"] }
+      ]
+    },
+    {
+      "id": "cand_dosa_hub",
+      "restaurant_name": "Madras Express Tiffins",
+      "area_zone": "Campus Food Court • 0.3 km",
+      "cuisines": ["South Indian", "Quick Bites"],
+      "is_veg_friendly": true,
+      "rating": 4.6,
+      "prep_minutes": 7,
+      "delivery_minutes": 9,
+      "distance_km": 0.3,
+      "price_for_one_inr": 99,
+      "is_available": true,
+      "source_mode": "demo_swiggy_adapter",
+      "freshness_label": "Demo Fixture • Refreshed 1m ago",
+      "fetched_at": "2026-12-15T12:56:00+05:30",
+      "swiggy_deeplink": "https://www.swiggy.com/",
+      "menu_highlights": [
+        { "id": "m3", "name": "Ghee Roast Masala Dosa", "price_inr": 99, "is_veg": true, "calories_approx": 410, "prep_minutes": 7, "tags": ["Under ₹100", "7m Prep"] },
+        { "id": "m4", "name": "Steamed Idli Vada Plate (4 pcs)", "price_inr": 79, "is_veg": true, "calories_approx": 320, "prep_minutes": 5, "tags": ["Light"] }
+      ]
+    },
+    {
+      "id": "cand_wrap_craft",
+      "restaurant_name": "RollCraft Wraps & Subs",
+      "area_zone": "Sector 91 Market • 1.2 km",
+      "cuisines": ["Wraps", "Fast Food"],
+      "is_veg_friendly": true,
+      "rating": 4.3,
+      "prep_minutes": 12,
+      "delivery_minutes": 14,
+      "distance_km": 1.2,
+      "price_for_one_inr": 149,
+      "is_available": true,
+      "source_mode": "demo_swiggy_adapter",
+      "freshness_label": "Demo Fixture • Refreshed 3m ago",
+      "fetched_at": "2026-12-15T12:54:00+05:30",
+      "swiggy_deeplink": "https://www.swiggy.com/",
+      "menu_highlights": [
+        { "id": "m5", "name": "Smoky Paneer Tikka Whole-Wheat Roll", "price_inr": 149, "is_veg": true, "calories_approx": 460, "prep_minutes": 12, "tags": ["Grab & Go"] }
+      ]
+    },
+    {
+      "id": "cand_biryani_slow",
+      "restaurant_name": "Nawab Handi Biryani",
+      "area_zone": "Kharar Highway • 3.4 km",
+      "cuisines": ["Biryani", "North Indian"],
+      "is_veg_friendly": false,
+      "rating": 4.4,
+      "prep_minutes": 22,
+      "delivery_minutes": 26,
+      "distance_km": 3.4,
+      "price_for_one_inr": 219,
+      "is_available": true,
+      "source_mode": "demo_swiggy_adapter",
+      "freshness_label": "Demo Fixture • Refreshed 5m ago",
+      "fetched_at": "2026-12-15T12:52:00+05:30",
+      "swiggy_deeplink": "https://www.swiggy.com/",
+      "menu_highlights": [
+        { "id": "m6", "name": "Subz Dum Handi Biryani", "price_inr": 189, "is_veg": true, "calories_approx": 640, "prep_minutes": 22, "tags": ["Slow Cook"] }
+      ]
+    },
+    {
+      "id": "cand_salad_bar",
+      "restaurant_name": "PureCrunch Salad Lab",
+      "area_zone": "Mohali Tech Park • 1.8 km",
+      "cuisines": ["Salads", "Bowls", "Healthy"],
+      "is_veg_friendly": true,
+      "rating": 4.7,
+      "prep_minutes": 10,
+      "delivery_minutes": 16,
+      "distance_km": 1.8,
+      "price_for_one_inr": 169,
+      "is_available": false,
+      "unavailable_reason": "Kitchen paused for afternoon prep (reopens 14:00 IST)",
+      "source_mode": "demo_swiggy_adapter",
+      "freshness_label": "Demo Fixture • Status Verified",
+      "fetched_at": "2026-12-15T12:56:00+05:30",
+      "menu_highlights": [
+        { "id": "m7", "name": "Crispy Falafel & Quinoa Bowl", "price_inr": 169, "is_veg": true, "calories_approx": 430, "prep_minutes": 10, "tags": ["Healthy"] }
+      ]
+    }
+  ],
+  "open_tables": [
+    {
+      "id": "tbl_101",
+      "host_name": "Aarav M.",
+      "host_badge": "3rd Year CSE • Verified",
+      "title": "Quick Dosa & Chai Run Before DSP Class",
+      "meal_time_label": "Today • 12:20 – 12:55 IST",
+      "cuisine": "South Indian",
+      "budget_band_inr": 120,
+      "coarse_area": "Campus Food Court Zone",
+      "max_seats": 4,
+      "filled_seats": 2,
+      "status": "OPEN",
+      "is_mine": false,
+      "requests": []
+    },
+    {
+      "id": "tbl_102",
+      "host_name": "Jashanpreet S.",
+      "host_badge": "Host • ECE 3rd Year",
+      "title": "Post-Lab Protein Bowl Split (Zero Delivery Fee)",
+      "meal_time_label": "Today • 16:20 – 17:00 IST",
+      "cuisine": "Bowls",
+      "budget_band_inr": 150,
+      "coarse_area": "Landran Gate Zone",
+      "max_seats": 4,
+      "filled_seats": 2,
+      "status": "OPEN",
+      "is_mine": true,
+      "requests": [
+        {
+          "id": "req_1",
+          "table_id": "tbl_102",
+          "requester_name": "Rohan K.",
+          "requester_note": "Free after Block 2 lab, down to split bowl order!",
+          "status": "PENDING",
+          "created_at": "2026-12-15T12:10:00+05:30"
+        },
+        {
+          "id": "req_2",
+          "table_id": "tbl_102",
+          "requester_name": "Simran P.",
+          "requester_note": "Ordering veg bowl too, saves ₹35 delivery.",
+          "status": "PENDING",
+          "created_at": "2026-12-15T12:18:00+05:30"
+        }
+      ]
+    },
+    {
+      "id": "tbl_103",
+      "host_name": "Neha V.",
+      "host_badge": "MBA Cohort • Verified",
+      "title": "Evening Rolls & Cold Coffee Table",
+      "meal_time_label": "Today • 17:15 – 18:00 IST",
+      "cuisine": "Wraps",
+      "budget_band_inr": 160,
+      "coarse_area": "Sector 91 Market Zone",
+      "max_seats": 3,
+      "filled_seats": 1,
+      "status": "OPEN",
+      "is_mine": false,
+      "requests": []
+    }
+  ],
+  "cravegraph": {
+    "period_label": "Dec 8 – Dec 15, 2026 (7-Day Rolling Window)",
+    "cohort_label": "CGC / Mohali Engineering & Tech Cohort (n >= 10 suppressed)",
+    "min_cohort_threshold": 10,
+    "source_label": "Synthetic Demo Fixtures (Bell2Bite v1 Seed)",
+    "is_synthetic_fixture": true,
+    "limitations_note": "Synthetic fixture data for prototype visualization. Small cohorts (<10 students) and exact timetables/GPS are suppressed server-side.",
+    "suppressed_cohorts_count": 3,
+    "top_cuisines": [
+      { "cuisine": "Bowls & Thalis", "share_pct": 34, "demand_band": "High" },
+      { "cuisine": "South Indian", "share_pct": 26, "demand_band": "High" },
+      { "cuisine": "Wraps & Rolls", "share_pct": 22, "demand_band": "Medium" },
+      { "cuisine": "Salads & Light", "share_pct": 18, "demand_band": "Medium" }
+    ],
+    "peak_windows": [
+      { "time_bucket": "10:15–11:00", "order_index": 38, "avg_budget_inr": 95 },
+      { "time_bucket": "12:15–13:15", "order_index": 94, "avg_budget_inr": 142 },
+      { "time_bucket": "13:15–14:15", "order_index": 76, "avg_budget_inr": 135 },
+      { "time_bucket": "16:15–17:30", "order_index": 81, "avg_budget_inr": 118 },
+      { "time_bucket": "19:30–21:00", "order_index": 64, "avg_budget_inr": 165 }
+    ],
+    "budget_bands": [
+      { "label": "Under ₹100", "pct": 31 },
+      { "label": "₹100 – ₹150", "pct": 47 },
+      { "label": "₹151 – ₹220", "pct": 17 },
+      { "label": "₹220+", "pct": 5 }
+    ]
+  }
+}
