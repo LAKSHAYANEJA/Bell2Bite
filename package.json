@@ -17,7 +17,8 @@
     "npm": ">=10.0.0"
   },
   "scripts": {
-    "build": "npm --workspace=@bell2bite/contracts run build && npm --workspace=@bell2bite/design-tokens run build && npm --workspace=@bell2bite/domain run build && npm --workspace=@bell2bite/api-client run build && npm --workspace=@bell2bite/core-api run build",
+    "build:shared": "npm --workspace=@bell2bite/contracts run build && npm --workspace=@bell2bite/design-tokens run build && npm --workspace=@bell2bite/domain run build && npm --workspace=@bell2bite/api-client run build",
+    "build": "npm run build:shared && npm --workspace=@bell2bite/core-api run build",
     "typecheck": "npm run build && npm --workspace=@bell2bite/contracts run typecheck && npm --workspace=@bell2bite/design-tokens run typecheck && npm --workspace=@bell2bite/domain run typecheck && npm --workspace=@bell2bite/api-client run typecheck && npm --workspace=@bell2bite/core-api run typecheck",
     "typecheck:mobile": "npm run build && npm --workspace=@bell2bite/mobile-ui run typecheck && npm --workspace=@bell2bite/mobile run typecheck",
     "dev:core-api": "npm --workspace=@bell2bite/core-api run dev",

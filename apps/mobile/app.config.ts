@@ -32,7 +32,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     );
   }
 
-  const easProjectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
+  const easProjectId =
+    process.env.EXPO_PUBLIC_EAS_PROJECT_ID ?? 'e7a6aa95-b76d-4e8f-a5b8-a9f82b74305c';
 
   return {
     ...config,

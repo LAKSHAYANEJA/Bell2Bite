@@ -20,17 +20,23 @@ Single mobile codebase sharing `@bell2bite/contracts`, `@bell2bite/api-client`, 
 
 ## EAS Cloud Builds (Recommended — Zero Android Studio / Xcode Required Locally)
 
-Configure `EXPO_PUBLIC_CORE_API_URL` in EAS environment variables for `preview` and `production` (never `localhost`):
+Linked Expo Project ID: `e7a6aa95-b76d-4e8f-a5b8-a9f82b74305c` (configured as the default in [app.config.ts](./app.config.ts)).
 
+Configure `EXPO_PUBLIC_CORE_API_URL` for `preview` and `production` (never `localhost`):
+
+### Option 1 — Trigger via GitHub Actions (Zero Local Disk Usage)
+1. Add `EXPO_TOKEN` (from Expo Account Settings → Access Tokens) under GitHub **Settings → Secrets and variables → Actions**.
+2. Add `EXPO_PUBLIC_CORE_API_URL` (HTTPS staging/tunnel URL) under GitHub Variables/Secrets or pass it when running **BELL2BITE EAS Cloud Build** (`.github/workflows/eas-build.yml`).
+3. Note: on Expo's build VMs, `eas-build-post-install` automatically builds shared workspace packages via `npm --prefix ../.. run build:shared`.
+
+### Option 2 — Trigger from Local CLI (Requires Monorepo `node_modules` Installed)
 ```bash
-# Initialize EAS project once (from apps/mobile)
-npx eas init
+npm install --global eas-cli
+eas login
 
-# Android internal preview APK
-npx eas build --platform android --profile preview
-
-# iOS signed internal / TestFlight preview build (requires Apple Developer account)
-npx eas build --platform ios --profile preview
+cd apps/mobile
+eas build --platform android --profile preview
+eas build --platform ios --profile preview
 ```
 
 ## Architecture & Safety Guarantees

@@ -13,7 +13,8 @@
     "lint": "expo lint",
     "test": "jest --passWithNoTests",
     "build:preview:android": "eas build --platform android --profile preview",
-    "build:preview:ios": "eas build --platform ios --profile preview"
+    "build:preview:ios": "eas build --platform ios --profile preview",
+    "eas-build-post-install": "npm --prefix ../.. run build:shared"
   },
   "dependencies": {
     "@bell2bite/api-client": "*",
