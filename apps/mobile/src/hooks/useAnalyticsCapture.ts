@@ -1,5 +1,9 @@
 import { useCallback } from 'react';
-import type { FoodInteractionEventInput, MeResponse } from '@bell2bite/contracts';
+import type {
+  EventIngestResponse,
+  FoodInteractionEventInput,
+  MeResponse,
+} from '@bell2bite/contracts';
 import { apiClient } from '../lib/api';
 
 /**
@@ -9,9 +13,17 @@ import { apiClient } from '../lib/api';
  */
 export function useAnalyticsCapture(me?: MeResponse) {
   const captureEvent = useCallback(
-    async (input: FoodInteractionEventInput) => {
+    async (
+      input: FoodInteractionEventInput
+    ): Promise<EventIngestResponse | null> => {
       if (!me?.consent.analytics_consent) {
-        return { recorded: false, reason: 'analytics_consent_not_granted' as const };
+        return {
+          recorded: false,
+          event_id: null,
+          reason: 'analytics_consent_not_granted',
+          time_bucket: null,
+          coarse_area: input.coarse_area,
+        };
       }
       try {
         return await apiClient.cravegraph.recordEvent(input);

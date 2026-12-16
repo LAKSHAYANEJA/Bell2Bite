@@ -122,11 +122,15 @@ export default function RestaurantDetailScreen() {
       });
       if (res && res.recorded) {
         setHandoffNote(
-          `Coarse dining intent recorded for CRAVEGRAPH (${res.time_bucket}, ${formatCampusZone(res.coarse_area)}). No real Swiggy order was placed.`
+          `Coarse dining intent recorded for CRAVEGRAPH (${res.time_bucket ?? 'current_window'}, ${formatCampusZone(res.coarse_area)}). No real Swiggy order was placed.`
+        );
+      } else if (res && res.reason === 'analytics_consent_not_granted') {
+        setHandoffNote(
+          'Analytics consent is currently OFF — your dining choice stayed completely private on your device.'
         );
       } else {
         setHandoffNote(
-          'Analytics consent is currently OFF — your dining choice stayed completely private on your device.'
+          'Could not reach Core API right now; no order was placed.'
         );
       }
     } finally {
