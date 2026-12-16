@@ -39,17 +39,64 @@ jobs:
         run: npm run typecheck:mobile
 
       - name: Run mobile Jest unit tests
-        run: npm run test:mobile
+        run: |
+          mkdir -p /tmp/ci-logs
+          set -o pipefail
+          set +e
+          npm --workspace=@bell2bite/mobile test -- --ci --verbose 2>&1 | tee /tmp/ci-logs/mobile-jest.log
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "### Mobile Jest Unit Tests Failed (exit $status)"
+              echo ""
+              echo '```text'
+              tail -n 120 /tmp/ci-logs/mobile-jest.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            summary=$(tail -n 25 /tmp/ci-logs/mobile-jest.log | tr '\r\n' ' ' | sed 's/%/%25/g')
+            echo "::error title=Mobile Jest unit tests failed::$summary"
+            exit "$status"
+          fi
 
       - name: Verify EAS config & non-localhost staging guard
+        env:
+          EXPO_NO_TELEMETRY: '1'
+          EXPO_NO_DOTENV: '1'
         run: |
-          node -e "const eas = JSON.parse(require('fs').readFileSync('apps/mobile/eas.json', 'utf8')); if (!eas.build?.preview?.android?.buildType) process.exit(1);"
+          mkdir -p /tmp/ci-logs
+          set -o pipefail
+          set +e
           (
+            set -e
+            node -e "const eas = JSON.parse(require('fs').readFileSync('apps/mobile/eas.json', 'utf8')); if (!eas.build?.preview?.android?.buildType) process.exit(1);"
             cd apps/mobile
             EXPO_PUBLIC_APP_ENV=staging EXPO_PUBLIC_CORE_API_URL=https://api-staging.bell2bite.example npx expo config --json > /dev/null
             if EXPO_PUBLIC_APP_ENV=production EXPO_PUBLIC_CORE_API_URL=http://localhost:4000 npx expo config --json 2>/dev/null; then
               echo "ERROR: production config allowed localhost!"
               exit 1
             fi
-          )
-          echo "Non-localhost production/staging config guard verified."
+            echo "Non-localhost production/staging config guard verified."
+          ) 2>&1 | tee /tmp/ci-logs/expo-config.log
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "### EAS / Expo Config Guard Failed (exit $status)"
+              echo ""
+              echo '```text'
+              tail -n 120 /tmp/ci-logs/expo-config.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            summary=$(tail -n 25 /tmp/ci-logs/expo-config.log | tr '\r\n' ' ' | sed 's/%/%25/g')
+            echo "::error title=EAS / Expo config guard failed::$summary"
+            exit "$status"
+          fi
+
+      - name: Upload CI failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-ci-failure-logs
+          path: /tmp/ci-logs
+          if-no-files-found: ignore

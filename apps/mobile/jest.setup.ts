@@ -1,16 +1,17 @@
-const asyncStorageMock = {
-  getItem: jest.fn(async () => null),
-  setItem: jest.fn(async () => undefined),
-  removeItem: jest.fn(async () => undefined),
-  getAllKeys: jest.fn(async () => []),
-  multiRemove: jest.fn(async () => undefined),
-};
-
-jest.mock('@react-native-async-storage/async-storage', () => ({
-  __esModule: true,
-  default: asyncStorageMock,
-  ...asyncStorageMock,
-}));
+jest.mock('@react-native-async-storage/async-storage', () => {
+  const mockStorage = {
+    getItem: jest.fn(async () => null),
+    setItem: jest.fn(async () => undefined),
+    removeItem: jest.fn(async () => undefined),
+    getAllKeys: jest.fn(async () => []),
+    multiRemove: jest.fn(async () => undefined),
+  };
+  return {
+    __esModule: true,
+    default: mockStorage,
+    ...mockStorage,
+  };
+});
 
 jest.mock('expo-secure-store', () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: 1,
@@ -19,16 +20,17 @@ jest.mock('expo-secure-store', () => ({
   deleteItemAsync: jest.fn(async () => undefined),
 }));
 
-const netInfoMock = {
-  fetch: jest.fn(async () => ({ isConnected: true })),
-  addEventListener: jest.fn(() => () => undefined),
-};
-
-jest.mock('@react-native-community/netinfo', () => ({
-  __esModule: true,
-  default: netInfoMock,
-  ...netInfoMock,
-}));
+jest.mock('@react-native-community/netinfo', () => {
+  const mockNetInfo = {
+    fetch: jest.fn(async () => ({ isConnected: true })),
+    addEventListener: jest.fn(() => () => undefined),
+  };
+  return {
+    __esModule: true,
+    default: mockNetInfo,
+    ...mockNetInfo,
+  };
+});
 
 jest.mock('expo-constants', () => ({
   __esModule: true,
