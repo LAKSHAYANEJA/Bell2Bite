@@ -11,19 +11,17 @@ on:
           - production
         default: staging
       region:
-        description: GCP region (us-central1 has full Cloud Run Always-Free quota; asia-south1 for India latency)
+        description: Always-Free Tier-1 GCP region (us-central1, us-east1, us-west1)
         type: choice
         options:
           - us-central1
-          - asia-south1
+          - us-east1
+          - us-west1
         default: us-central1
-      min_instances:
-        description: Minimum Cloud Run instances (0 = Always-Free scale-to-zero, 1 = 0ms cold start using credits/paid)
-        type: choice
-        options:
-          - '0'
-          - '1'
-        default: '0'
+      enable_gcp_scheduler:
+        description: Create 2 Cloud Scheduler jobs on GCP (only enable if billing account uses <2 of its 3 free jobs; otherwise use GitHub cron)
+        type: boolean
+        default: false
       run_migrations:
         description: Run database/migrations/*.sql before deploying services
         type: boolean
@@ -35,7 +33,7 @@ on:
 
 jobs:
   deploy-gcp:
-    name: Build, Migrate & Deploy Core API + Workers to Cloud Run
+    name: Build, Migrate & Deploy Core API + Workers (Always-Free Only)
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -113,14 +111,15 @@ jobs:
         env:
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           REGION: ${{ inputs.region }}
+          ENABLE_SCHEDULER: ${{ inputs.enable_gcp_scheduler }}
         run: |
           set -euo pipefail
           gcloud config set project "$GCP_PROJECT_ID"
-          gcloud services enable \
-            run.googleapis.com \
-            artifactregistry.googleapis.com \
-            pubsub.googleapis.com \
-            cloudscheduler.googleapis.com
+          APIS="run.googleapis.com artifactregistry.googleapis.com pubsub.googleapis.com"
+          if [ "$ENABLE_SCHEDULER" = "true" ]; then
+            APIS="$APIS cloudscheduler.googleapis.com"
+          fi
+          gcloud services enable $APIS
 
           if ! gcloud artifacts repositories describe bell2bite --location="$REGION" >/dev/null 2>&1; then
             gcloud artifacts repositories create bell2bite \
@@ -130,7 +129,7 @@ jobs:
           fi
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
 
-      - name: Build and push Core API & Workers container images
+      - name: Build and push slim production images
         env:
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           REGION: ${{ inputs.region }}
@@ -159,12 +158,11 @@ jobs:
             fi
           done
 
-      - name: Deploy Core API & Workers to Cloud Run
+      - name: Deploy Core API & Workers strictly in Always-Free Tier (min-instances=0)
         env:
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           REGION: ${{ inputs.region }}
           TARGET_ENV: ${{ inputs.environment }}
-          MIN_INSTANCES: ${{ inputs.min_instances }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           CRAVEGRAPH_AGGREGATION_SALT: ${{ secrets.CRAVEGRAPH_AGGREGATION_SALT }}
@@ -214,10 +212,10 @@ jobs:
             --region="$REGION" \
             --platform=managed \
             --allow-unauthenticated \
-            --cpu-boost \
-            --min-instances="$MIN_INSTANCES" \
-            --max-instances=3 \
-            --memory=512Mi \
+            --no-cpu-boost \
+            --min-instances=0 \
+            --max-instances=2 \
+            --memory=256Mi \
             --cpu=1 \
             --env-vars-file=/tmp/core-env.yaml
 
@@ -226,7 +224,7 @@ jobs:
             --region="$REGION" \
             --platform=managed \
             --allow-unauthenticated \
-            --cpu-boost \
+            --no-cpu-boost \
             --min-instances=0 \
             --max-instances=2 \
             --memory=256Mi \
@@ -240,11 +238,12 @@ jobs:
           echo "CORE_URL=$CORE_URL" >> "$GITHUB_ENV"
           echo "WORKERS_URL=$WORKERS_URL" >> "$GITHUB_ENV"
 
-      - name: Configure Pub/Sub push subscription & Cloud Scheduler free jobs
+      - name: Configure Pub/Sub push subscription (and optional Cloud Scheduler)
         env:
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           REGION: ${{ inputs.region }}
           WORKER_AUTH_TOKEN: ${{ secrets.WORKER_AUTH_TOKEN }}
+          ENABLE_SCHEDULER: ${{ inputs.enable_gcp_scheduler }}
         run: |
           set -euo pipefail
           PUSH_ENDPOINT="${WORKERS_URL}/pubsub/push?token=${WORKER_AUTH_TOKEN}"
@@ -264,7 +263,6 @@ jobs:
               --max-delivery-attempts=5
           fi
 
-          # Grant Pub/Sub service agent permissions needed for dead-letter forwarding
           PROJECT_NUMBER=$(gcloud projects describe "$GCP_PROJECT_ID" --format='value(projectNumber)' 2>/dev/null || true)
           if [ -n "$PROJECT_NUMBER" ]; then
             PUBSUB_SA="service-${PROJECT_NUMBER}@gcp-sa-pubsub.iam.gserviceaccount.com"
@@ -276,37 +274,38 @@ jobs:
               --role="roles/pubsub.subscriber" >/dev/null || true
           fi
 
-          # Use 2 of the 3 billing-account-level free Cloud Scheduler jobs
-          for job_spec in "bell2bite-publish-outbox|*/2 * * * *|/jobs/publish-outbox" "bell2bite-cravegraph-agg|*/15 * * * *|/jobs/aggregate-cravegraph"; do
-            IFS='|' read -r JOB_NAME SCHEDULE PATH_SUFFIX <<< "$job_spec"
-            URI="${WORKERS_URL}${PATH_SUFFIX}"
-            if gcloud scheduler jobs describe "$JOB_NAME" --location="$REGION" >/dev/null 2>&1; then
-              gcloud scheduler jobs update http "$JOB_NAME" \
-                --location="$REGION" \
-                --schedule="$SCHEDULE" \
-                --uri="$URI" \
-                --http-method=POST \
-                --update-headers="Authorization=Bearer ${WORKER_AUTH_TOKEN},Content-Type=application/json" \
-                --message-body="{}"
-            else
-              gcloud scheduler jobs create http "$JOB_NAME" \
-                --location="$REGION" \
-                --schedule="$SCHEDULE" \
-                --uri="$URI" \
-                --http-method=POST \
-                --headers="Authorization=Bearer ${WORKER_AUTH_TOKEN},Content-Type=application/json" \
-                --message-body="{}"
-            fi
-          done
+          if [ "$ENABLE_SCHEDULER" = "true" ]; then
+            for job_spec in "bell2bite-publish-outbox|*/2 * * * *|/jobs/publish-outbox" "bell2bite-cravegraph-agg|*/15 * * * *|/jobs/aggregate-cravegraph"; do
+              IFS='|' read -r JOB_NAME SCHEDULE PATH_SUFFIX <<< "$job_spec"
+              URI="${WORKERS_URL}${PATH_SUFFIX}"
+              if gcloud scheduler jobs describe "$JOB_NAME" --location="$REGION" >/dev/null 2>&1; then
+                gcloud scheduler jobs update http "$JOB_NAME" \
+                  --location="$REGION" \
+                  --schedule="$SCHEDULE" \
+                  --uri="$URI" \
+                  --http-method=POST \
+                  --update-headers="Authorization=Bearer ${WORKER_AUTH_TOKEN},Content-Type=application/json" \
+                  --message-body="{}"
+              else
+                gcloud scheduler jobs create http "$JOB_NAME" \
+                  --location="$REGION" \
+                  --schedule="$SCHEDULE" \
+                  --uri="$URI" \
+                  --http-method=POST \
+                  --headers="Authorization=Bearer ${WORKER_AUTH_TOKEN},Content-Type=application/json" \
+                  --message-body="{}"
+              fi
+            done
+          fi
 
-      - name: Prune older Artifact Registry images to stay under 0.5 GB free tier
+      - name: Prune older Artifact Registry digests (keep newest 1 per service)
         env:
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           REGION: ${{ inputs.region }}
         run: |
           for pkg in core-api workers; do
             DIGESTS=$(gcloud artifacts docker images list "${REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/bell2bite/${pkg}" \
-              --include-tags --sort-by="~UPDATE_TIME" --format="value(version)" | tail -n +3 || true)
+              --include-tags --sort-by="~UPDATE_TIME" --format="value(version)" | tail -n +2 || true)
             for d in $DIGESTS; do
               gcloud artifacts docker images delete "${REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/bell2bite/${pkg}@${d}" --quiet || true
             done
@@ -324,8 +323,8 @@ jobs:
           {
             echo "### Bell2Bite GCP Always-Free Deployment Complete"
             echo ""
-            echo "- **Environment**: \`${{ inputs.environment }}\` (\`${{ inputs.region }}\`)"
+            echo "- **Environment**: \`${{ inputs.environment }}\` (\`${{ inputs.region }}\`, \`min-instances=0\`)"
             echo "- **Core API HTTPS URL (use for \`core_api_url\` / \`EXPO_PUBLIC_CORE_API_URL\`)**: ${CORE_URL}"
-            echo "- **Workers Service URL**: ${WORKERS_URL}"
+            echo "- **Workers Service URL (set as \`WORKERS_URL\` secret/variable for GitHub cron if GCP Scheduler disabled)**: ${WORKERS_URL}"
             echo "- **Pub/Sub Topic**: \`bell2bite-domain-events\` (DLQ: \`bell2bite-domain-events-dlq\`)"
           } >> "$GITHUB_STEP_SUMMARY"
