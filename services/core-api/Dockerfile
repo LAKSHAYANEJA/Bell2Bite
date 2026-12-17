@@ -31,6 +31,6 @@ USER bell2bite
 EXPOSE 4000
 
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:4000/health || exit 1
+  CMD sh -c 'wget -qO- "http://127.0.0.1:${CORE_API_PORT:-${PORT:-4000}}/health" || exit 1'
 
 CMD ["node", "services/core-api/dist/server.js"]

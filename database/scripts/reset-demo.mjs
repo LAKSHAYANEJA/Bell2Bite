@@ -16,6 +16,7 @@ export async function resetDemoDatabase(externalPool) {
       await client.query('BEGIN');
       await client.query(`
         TRUNCATE TABLE
+          processed_pubsub_events,
           domain_outbox_events,
           aggregation_runs,
           demand_aggregates,

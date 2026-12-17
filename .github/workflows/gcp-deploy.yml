@@ -1,0 +1,331 @@
+name: BELL2BITE GCP Always-Free Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target deployment environment
+        type: choice
+        options:
+          - staging
+          - production
+        default: staging
+      region:
+        description: GCP region (us-central1 has full Cloud Run Always-Free quota; asia-south1 for India latency)
+        type: choice
+        options:
+          - us-central1
+          - asia-south1
+        default: us-central1
+      min_instances:
+        description: Minimum Cloud Run instances (0 = Always-Free scale-to-zero, 1 = 0ms cold start using credits/paid)
+        type: choice
+        options:
+          - '0'
+          - '1'
+        default: '0'
+      run_migrations:
+        description: Run database/migrations/*.sql before deploying services
+        type: boolean
+        default: true
+      seed_demo:
+        description: Seed demo users & sample campus fixtures (keep false for production)
+        type: boolean
+        default: false
+
+jobs:
+  deploy-gcp:
+    name: Build, Migrate & Deploy Core API + Workers to Cloud Run
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate required GCP and runtime secrets
+        env:
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          CRAVEGRAPH_AGGREGATION_SALT: ${{ secrets.CRAVEGRAPH_AGGREGATION_SALT }}
+          WORKER_AUTH_TOKEN: ${{ secrets.WORKER_AUTH_TOKEN }}
+        run: |
+          missing=0
+          for var in GCP_SA_KEY GCP_PROJECT_ID DATABASE_URL JWT_SECRET CRAVEGRAPH_AGGREGATION_SALT WORKER_AUTH_TOKEN; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required GitHub secret: $var"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Follow infrastructure/gcp-always-free-setup.md to configure GCP and GitHub Secrets."
+            exit 1
+          fi
+          if [ "${#JWT_SECRET}" -lt 32 ]; then
+            echo "::error::JWT_SECRET must be at least 32 characters."
+            exit 1
+          fi
+          if [ "${#WORKER_AUTH_TOKEN}" -lt 24 ]; then
+            echo "::error::WORKER_AUTH_TOKEN must be at least 24 characters."
+            exit 1
+          fi
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies, build & run unit/contract tests
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+
+      - name: Run database migrations (and optional staging demo seed)
+        if: ${{ inputs.run_migrations == true || (inputs.seed_demo == true && inputs.environment == 'staging') }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          CRAVEGRAPH_AGGREGATION_SALT: ${{ secrets.CRAVEGRAPH_AGGREGATION_SALT }}
+        run: |
+          if [ "${{ inputs.run_migrations }}" = "true" ]; then
+            npm run db:migrate
+          fi
+          if [ "${{ inputs.seed_demo }}" = "true" ]; then
+            if [ "${{ inputs.environment }}" = "production" ]; then
+              echo "::warning::Skipping demo seed because target environment is production."
+            else
+              npm run db:seed
+            fi
+          fi
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Setup gcloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Enable GCP services & configure Artifact Registry
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          REGION: ${{ inputs.region }}
+        run: |
+          set -euo pipefail
+          gcloud config set project "$GCP_PROJECT_ID"
+          gcloud services enable \
+            run.googleapis.com \
+            artifactregistry.googleapis.com \
+            pubsub.googleapis.com \
+            cloudscheduler.googleapis.com
+
+          if ! gcloud artifacts repositories describe bell2bite --location="$REGION" >/dev/null 2>&1; then
+            gcloud artifacts repositories create bell2bite \
+              --repository-format=docker \
+              --location="$REGION" \
+              --description="Bell2Bite Cloud Run container images"
+          fi
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+
+      - name: Build and push Core API & Workers container images
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          REGION: ${{ inputs.region }}
+          TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          REGISTRY="${REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/bell2bite"
+          CORE_IMAGE="${REGISTRY}/core-api:${TAG}"
+          WORKERS_IMAGE="${REGISTRY}/workers:${TAG}"
+
+          docker build -f services/core-api/Dockerfile -t "$CORE_IMAGE" .
+          docker build -f services/workers/Dockerfile -t "$WORKERS_IMAGE" .
+
+          docker push "$CORE_IMAGE"
+          docker push "$WORKERS_IMAGE"
+
+          echo "CORE_IMAGE=$CORE_IMAGE" >> "$GITHUB_ENV"
+          echo "WORKERS_IMAGE=$WORKERS_IMAGE" >> "$GITHUB_ENV"
+
+      - name: Ensure Pub/Sub topics exist (main + dead-letter)
+        run: |
+          set -euo pipefail
+          for topic in bell2bite-domain-events bell2bite-domain-events-dlq; do
+            if ! gcloud pubsub topics describe "$topic" >/dev/null 2>&1; then
+              gcloud pubsub topics create "$topic"
+            fi
+          done
+
+      - name: Deploy Core API & Workers to Cloud Run
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          REGION: ${{ inputs.region }}
+          TARGET_ENV: ${{ inputs.environment }}
+          MIN_INSTANCES: ${{ inputs.min_instances }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          CRAVEGRAPH_AGGREGATION_SALT: ${{ secrets.CRAVEGRAPH_AGGREGATION_SALT }}
+          WORKER_AUTH_TOKEN: ${{ secrets.WORKER_AUTH_TOKEN }}
+          REDIS_URL: ${{ secrets.REDIS_URL }}
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("fs");
+            const toYaml = (obj) =>
+              Object.entries(obj)
+                .map(([k, v]) => `${k}: ${JSON.stringify(String(v))}`)
+                .join("\n") + "\n";
+            const targetEnv = process.env.TARGET_ENV;
+            const redisUrl = (process.env.REDIS_URL || "").trim();
+            const isProd = targetEnv === "production";
+            const coreEnv = {
+              NODE_ENV: "production",
+              LOG_LEVEL: "info",
+              AUTH_MODE: isProd ? "jwt" : "demo_enabled",
+              ALLOW_DEMO_AUTH: isProd ? "false" : "true",
+              REDIS_ENABLED: redisUrl ? "true" : "false",
+              REDIS_URL: redisUrl || "disabled",
+              REDIS_KEY_PREFIX: `b2b:${targetEnv}:`,
+              DB_SSL: "auto",
+              DATABASE_URL: process.env.DATABASE_URL,
+              JWT_SECRET: process.env.JWT_SECRET,
+              CRAVEGRAPH_AGGREGATION_SALT: process.env.CRAVEGRAPH_AGGREGATION_SALT,
+            };
+            const workersEnv = {
+              NODE_ENV: "production",
+              LOG_LEVEL: "info",
+              GCP_PROJECT_ID: process.env.GCP_PROJECT_ID,
+              PUBSUB_TOPIC: "bell2bite-domain-events",
+              PUBSUB_MODE: "gcp",
+              DB_SSL: "auto",
+              DATABASE_URL: process.env.DATABASE_URL,
+              CRAVEGRAPH_AGGREGATION_SALT: process.env.CRAVEGRAPH_AGGREGATION_SALT,
+              WORKER_AUTH_TOKEN: process.env.WORKER_AUTH_TOKEN,
+            };
+            fs.writeFileSync("/tmp/core-env.yaml", toYaml(coreEnv));
+            fs.writeFileSync("/tmp/workers-env.yaml", toYaml(workersEnv));
+          '
+
+          gcloud run deploy bell2bite-core-api \
+            --image="$CORE_IMAGE" \
+            --region="$REGION" \
+            --platform=managed \
+            --allow-unauthenticated \
+            --cpu-boost \
+            --min-instances="$MIN_INSTANCES" \
+            --max-instances=3 \
+            --memory=512Mi \
+            --cpu=1 \
+            --env-vars-file=/tmp/core-env.yaml
+
+          gcloud run deploy bell2bite-workers \
+            --image="$WORKERS_IMAGE" \
+            --region="$REGION" \
+            --platform=managed \
+            --allow-unauthenticated \
+            --cpu-boost \
+            --min-instances=0 \
+            --max-instances=2 \
+            --memory=256Mi \
+            --cpu=1 \
+            --env-vars-file=/tmp/workers-env.yaml
+
+          rm -f /tmp/core-env.yaml /tmp/workers-env.yaml
+
+          CORE_URL=$(gcloud run services describe bell2bite-core-api --region="$REGION" --format='value(status.url)')
+          WORKERS_URL=$(gcloud run services describe bell2bite-workers --region="$REGION" --format='value(status.url)')
+          echo "CORE_URL=$CORE_URL" >> "$GITHUB_ENV"
+          echo "WORKERS_URL=$WORKERS_URL" >> "$GITHUB_ENV"
+
+      - name: Configure Pub/Sub push subscription & Cloud Scheduler free jobs
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          REGION: ${{ inputs.region }}
+          WORKER_AUTH_TOKEN: ${{ secrets.WORKER_AUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          PUSH_ENDPOINT="${WORKERS_URL}/pubsub/push?token=${WORKER_AUTH_TOKEN}"
+
+          if gcloud pubsub subscriptions describe bell2bite-workers-push >/dev/null 2>&1; then
+            gcloud pubsub subscriptions update bell2bite-workers-push \
+              --push-endpoint="$PUSH_ENDPOINT" \
+              --ack-deadline=30 \
+              --dead-letter-topic=bell2bite-domain-events-dlq \
+              --max-delivery-attempts=5
+          else
+            gcloud pubsub subscriptions create bell2bite-workers-push \
+              --topic=bell2bite-domain-events \
+              --push-endpoint="$PUSH_ENDPOINT" \
+              --ack-deadline=30 \
+              --dead-letter-topic=bell2bite-domain-events-dlq \
+              --max-delivery-attempts=5
+          fi
+
+          # Grant Pub/Sub service agent permissions needed for dead-letter forwarding
+          PROJECT_NUMBER=$(gcloud projects describe "$GCP_PROJECT_ID" --format='value(projectNumber)' 2>/dev/null || true)
+          if [ -n "$PROJECT_NUMBER" ]; then
+            PUBSUB_SA="service-${PROJECT_NUMBER}@gcp-sa-pubsub.iam.gserviceaccount.com"
+            gcloud pubsub topics add-iam-policy-binding bell2bite-domain-events-dlq \
+              --member="serviceAccount:${PUBSUB_SA}" \
+              --role="roles/pubsub.publisher" >/dev/null || true
+            gcloud pubsub subscriptions add-iam-policy-binding bell2bite-workers-push \
+              --member="serviceAccount:${PUBSUB_SA}" \
+              --role="roles/pubsub.subscriber" >/dev/null || true
+          fi
+
+          # Use 2 of the 3 billing-account-level free Cloud Scheduler jobs
+          for job_spec in "bell2bite-publish-outbox|*/2 * * * *|/jobs/publish-outbox" "bell2bite-cravegraph-agg|*/15 * * * *|/jobs/aggregate-cravegraph"; do
+            IFS='|' read -r JOB_NAME SCHEDULE PATH_SUFFIX <<< "$job_spec"
+            URI="${WORKERS_URL}${PATH_SUFFIX}"
+            if gcloud scheduler jobs describe "$JOB_NAME" --location="$REGION" >/dev/null 2>&1; then
+              gcloud scheduler jobs update http "$JOB_NAME" \
+                --location="$REGION" \
+                --schedule="$SCHEDULE" \
+                --uri="$URI" \
+                --http-method=POST \
+                --update-headers="Authorization=Bearer ${WORKER_AUTH_TOKEN},Content-Type=application/json" \
+                --message-body="{}"
+            else
+              gcloud scheduler jobs create http "$JOB_NAME" \
+                --location="$REGION" \
+                --schedule="$SCHEDULE" \
+                --uri="$URI" \
+                --http-method=POST \
+                --headers="Authorization=Bearer ${WORKER_AUTH_TOKEN},Content-Type=application/json" \
+                --message-body="{}"
+            fi
+          done
+
+      - name: Prune older Artifact Registry images to stay under 0.5 GB free tier
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          REGION: ${{ inputs.region }}
+        run: |
+          for pkg in core-api workers; do
+            DIGESTS=$(gcloud artifacts docker images list "${REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/bell2bite/${pkg}" \
+              --include-tags --sort-by="~UPDATE_TIME" --format="value(version)" | tail -n +3 || true)
+            for d in $DIGESTS; do
+              gcloud artifacts docker images delete "${REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/bell2bite/${pkg}@${d}" --quiet || true
+            done
+          done
+
+      - name: Verify live Cloud Run /health & /ready and write summary
+        run: |
+          set -euo pipefail
+          curl -fsS "${CORE_URL}/health"
+          echo ""
+          curl -fsS "${CORE_URL}/ready"
+          echo ""
+          curl -fsS "${WORKERS_URL}/ready"
+          echo ""
+          {
+            echo "### Bell2Bite GCP Always-Free Deployment Complete"
+            echo ""
+            echo "- **Environment**: \`${{ inputs.environment }}\` (\`${{ inputs.region }}\`)"
+            echo "- **Core API HTTPS URL (use for \`core_api_url\` / \`EXPO_PUBLIC_CORE_API_URL\`)**: ${CORE_URL}"
+            echo "- **Workers Service URL**: ${WORKERS_URL}"
+            echo "- **Pub/Sub Topic**: \`bell2bite-domain-events\` (DLQ: \`bell2bite-domain-events-dlq\`)"
+          } >> "$GITHUB_STEP_SUMMARY"

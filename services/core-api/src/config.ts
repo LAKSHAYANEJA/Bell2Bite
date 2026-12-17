@@ -7,6 +7,11 @@ const ConfigSchema = z.object({
     .default('info'),
   CORE_API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   CORE_API_HOST: z.string().default('0.0.0.0'),
+  DB_SSL: z.enum(['auto', 'require', 'no-verify', 'disable']).default('auto'),
+  REDIS_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
   JWT_SECRET: z
     .string()
     .min(32, 'JWT_SECRET must be at least 32 characters')
@@ -51,7 +56,11 @@ const ConfigSchema = z.object({
 export type AppConfig = z.infer<typeof ConfigSchema>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
-  const parsed = ConfigSchema.parse(env);
+  const normalizedEnv: NodeJS.ProcessEnv = {
+    ...env,
+    CORE_API_PORT: env.CORE_API_PORT ?? env.PORT,
+  };
+  const parsed = ConfigSchema.parse(normalizedEnv);
   if (
     parsed.NODE_ENV === 'production' &&
     parsed.JWT_SECRET.startsWith('change-me')

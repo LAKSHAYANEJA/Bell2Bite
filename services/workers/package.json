@@ -1,0 +1,25 @@
+{
+  "name": "@bell2bite/workers",
+  "version": "1.0.0",
+  "description": "BELL2BITE Cloud Run async workers: transactional outbox publisher, Pub/Sub push consumer, and CRAVEGRAPH aggregation runner.",
+  "type": "module",
+  "main": "./dist/server.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/server.js",
+    "test:unit": "npm run build && node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "fastify": "^5.2.1",
+    "pg": "^8.13.3",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "@types/pg": "^8.11.11",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}
