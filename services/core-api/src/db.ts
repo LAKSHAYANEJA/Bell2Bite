@@ -12,9 +12,33 @@ export interface DbHandle {
   close: () => Promise<void>;
 }
 
+export function resolvePgSslOption(
+  connectionString: string,
+  mode: 'auto' | 'require' | 'no-verify' | 'disable' = 'auto'
+): false | { rejectUnauthorized: boolean } | undefined {
+  if (mode === 'disable') return false;
+  if (mode === 'require') return { rejectUnauthorized: true };
+  if (mode === 'no-verify') return { rejectUnauthorized: false };
+  const lower = connectionString.toLowerCase();
+  if (
+    lower.includes('sslmode=require') ||
+    lower.includes('sslmode=verify-full') ||
+    lower.includes('sslmode=verify-ca') ||
+    lower.includes('.neon.tech') ||
+    lower.includes('.supabase.')
+  ) {
+    return { rejectUnauthorized: true };
+  }
+  if (lower.includes('sslmode=no-verify')) {
+    return { rejectUnauthorized: false };
+  }
+  return undefined;
+}
+
 export function createDb(config: AppConfig): DbHandle {
   const pool = new Pool({
     connectionString: config.DATABASE_URL,
+    ssl: resolvePgSslOption(config.DATABASE_URL, config.DB_SSL),
     min: config.PG_POOL_MIN,
     max: config.PG_POOL_MAX,
     idleTimeoutMillis: config.PG_IDLE_TIMEOUT_MS,

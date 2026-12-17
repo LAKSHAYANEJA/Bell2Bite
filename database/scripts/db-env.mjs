@@ -35,8 +35,26 @@ export async function createPgPool() {
   const connectionString =
     process.env.DATABASE_URL ||
     'postgresql://bell2bite:bell2bite_dev@localhost:5432/bell2bite';
+  const dbSsl = (process.env.DB_SSL ?? 'auto').toLowerCase();
+  const lowerUrl = connectionString.toLowerCase();
+  let ssl;
+  if (dbSsl === 'disable') {
+    ssl = false;
+  } else if (dbSsl === 'no-verify' || lowerUrl.includes('sslmode=no-verify')) {
+    ssl = { rejectUnauthorized: false };
+  } else if (
+    dbSsl === 'require' ||
+    lowerUrl.includes('sslmode=require') ||
+    lowerUrl.includes('sslmode=verify-full') ||
+    lowerUrl.includes('sslmode=verify-ca') ||
+    lowerUrl.includes('.neon.tech') ||
+    lowerUrl.includes('.supabase.')
+  ) {
+    ssl = { rejectUnauthorized: true };
+  }
   return new Pool({
     connectionString,
+    ssl,
     max: Number(process.env.PG_POOL_MAX ?? 10),
     idleTimeoutMillis: Number(process.env.PG_IDLE_TIMEOUT_MS ?? 30000),
     connectionTimeoutMillis: Number(process.env.PG_CONNECTION_TIMEOUT_MS ?? 5000),

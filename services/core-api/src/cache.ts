@@ -3,6 +3,7 @@ import type { AppConfig } from './config.js';
 import type { TelemetryRegistry } from './telemetry.js';
 
 export interface CacheHandle {
+  enabled?: boolean;
   getJson: <T>(cacheName: string, key: string) => Promise<T | null>;
   setJson: (cacheName: string, key: string, value: unknown, ttlSeconds: number) => Promise<void>;
   del: (...keys: string[]) => Promise<void>;
@@ -16,6 +17,10 @@ export function createCache(
   config: AppConfig,
   telemetry: TelemetryRegistry
 ): CacheHandle {
+  const normalizedUrl = config.REDIS_URL.trim().toLowerCase();
+  if (!config.REDIS_ENABLED || !normalizedUrl || normalizedUrl === 'disabled') {
+    return createNoopCache();
+  }
   let connected = false;
   const client = new Redis(config.REDIS_URL, {
     keyPrefix: config.REDIS_KEY_PREFIX,
@@ -41,6 +46,7 @@ export function createCache(
   });
 
   return {
+    enabled: true,
     rawClient: client,
     async getJson<T>(cacheName: string, key: string): Promise<T | null> {
       if (!connected) {
@@ -120,6 +126,7 @@ export function createCache(
 
 export function createNoopCache(): CacheHandle {
   return {
+    enabled: false,
     rawClient: null,
     async getJson() {
       return null;

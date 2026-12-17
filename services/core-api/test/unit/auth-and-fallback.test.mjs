@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadConfig } from '../../dist/config.js';
+import { resolvePgSslOption } from '../../dist/db.js';
 import { signJwt, verifyJwt } from '../../dist/auth.js';
 import { deterministicFallbackRank } from '../../dist/domains/discovery/client.js';
 
@@ -92,5 +93,23 @@ describe('Auth JWT & Bounded Discovery Fallback', () => {
     assert.equal(ranked.ranked_candidates[0].score_band, 'high');
     assert.ok(ranked.ranked_candidates[0].reason_codes.includes('fits_time_window'));
     assert.ok(ranked.ranked_candidates[0].reason_codes.includes('within_budget'));
+  });
+
+  it('supports Cloud Run PORT fallback, Redis opt-out, and SSL auto-detection', () => {
+    const cloudConfig = loadConfig({
+      NODE_ENV: 'production',
+      PORT: '8080',
+      JWT_SECRET: 'cloud-run-prod-secret-at-least-32-chars',
+      REDIS_ENABLED: 'false',
+      DB_SSL: 'auto',
+    });
+    assert.equal(cloudConfig.CORE_API_PORT, 8080);
+    assert.equal(cloudConfig.REDIS_ENABLED, false);
+    assert.deepEqual(
+      resolvePgSslOption('postgresql://u:p@ep-cool-123.us-east-2.aws.neon.tech/neondb?sslmode=require', 'auto'),
+      { rejectUnauthorized: true }
+    );
+    assert.equal(resolvePgSslOption('postgresql://u:p@localhost:5432/bell2bite', 'disable'), false);
+    assert.equal(resolvePgSslOption('postgresql://u:p@localhost:5432/bell2bite', 'auto'), undefined);
   });
 });

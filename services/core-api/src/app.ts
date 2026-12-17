@@ -150,16 +150,19 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
 
   app.get('/ready', { schema: { tags: ['Operations'] } }, async (_request, reply) => {
     let pgOk = false;
-    let redisOk = false;
+    const redisEnabled = cache.enabled !== false;
+    let redisOk = !redisEnabled;
     try {
       pgOk = await db.ping();
     } catch {
       pgOk = false;
     }
-    try {
-      redisOk = await cache.ping();
-    } catch {
-      redisOk = false;
+    if (redisEnabled) {
+      try {
+        redisOk = await cache.ping();
+      } catch {
+        redisOk = false;
+      }
     }
 
     const ready = pgOk && redisOk;
@@ -167,7 +170,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
       status: ready ? 'ready' : 'degraded',
       checks: {
         postgres: pgOk ? 'ok' : 'unavailable',
-        redis: redisOk ? 'ok' : 'unavailable',
+        redis: !redisEnabled ? 'disabled' : redisOk ? 'ok' : 'unavailable',
       },
       timestamp: new Date().toISOString(),
     });
