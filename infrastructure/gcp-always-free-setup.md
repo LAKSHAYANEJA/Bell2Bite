@@ -37,11 +37,11 @@ Create a free project on [neon.tech](https://neon.tech) (`us-east-2` / AWS Ohio 
 
 ---
 
-## Step 3 — Create GCP Deploy Service Account (`GCP_SA_KEY`)
+## Step 3 — Configure Keyless Auth (Workload Identity Federation)
 
-1. In GCP Console, open **IAM & Admin → Service Accounts → Create service account**:
-   - Name: `bell2bite-github-deploy`
-2. Grant these roles on your project:
+Newer GCP accounts enforce `iam.disableServiceAccountKeyCreation` (no JSON key download needed or allowed). **Workload Identity Federation** (`$0`) lets GitHub Actions authenticate directly with Google Cloud without any static key:
+
+1. Ensure your `bell2bite-github-deploy` service account has these roles:
    - `Browser` (`roles/browser`)
    - `Cloud Run Admin` (`roles/run.admin`)
    - `Artifact Registry Administrator` (`roles/artifactregistry.admin`)
@@ -49,8 +49,48 @@ Create a free project on [neon.tech](https://neon.tech) (`us-east-2` / AWS Ohio 
    - `Cloud Scheduler Admin` (`roles/cloudscheduler.admin`)
    - `Service Usage Admin` (`roles/serviceusage.serviceUsageAdmin`)
    - `Service Account User` (`roles/iam.serviceAccountUser`)
-3. Open the created service account → **Keys → Add key → Create new key → JSON** and download it.
-   - **Never commit this JSON file to Git.**
+2. Click the **Cloud Shell (`>_`)** icon in the top-right bar of Google Cloud Console and run this block (replace `project-93fe5be4-9ae1-4b9f-9a6` or `LAKSHAYANEJA/Bell2Bite` if different):
+   ```bash
+   PROJECT_ID="${DEVSHELL_PROJECT_ID:-project-93fe5be4-9ae1-4b9f-9a6}"
+   gcloud config set project "$PROJECT_ID"
+   PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format="value(projectNumber)")
+   SA_EMAIL="bell2bite-github-deploy@${PROJECT_ID}.iam.gserviceaccount.com"
+   GITHUB_REPO="LAKSHAYANEJA/Bell2Bite"
+
+   gcloud services enable iam.googleapis.com sts.googleapis.com iamcredentials.googleapis.com --project="$PROJECT_ID"
+
+   gcloud iam workload-identity-pools describe github-pool --project="$PROJECT_ID" --location=global >/dev/null 2>&1 || \
+     gcloud iam workload-identity-pools create github-pool \
+       --project="$PROJECT_ID" \
+       --location="global" \
+       --display-name="GitHub Actions Pool"
+
+   gcloud iam workload-identity-pools providers describe github-provider --project="$PROJECT_ID" --location=global --workload-identity-pool=github-pool >/dev/null 2>&1 || \
+     gcloud iam workload-identity-pools providers create-oidc github-provider \
+       --project="$PROJECT_ID" \
+       --location="global" \
+       --workload-identity-pool="github-pool" \
+       --display-name="GitHub Actions OIDC Provider" \
+       --issuer-uri="https://token.actions.githubusercontent.com" \
+       --attribute-mapping="google.subject=assertion.sub,attribute.actor=assertion.actor,attribute.repository=assertion.repository,attribute.repository_owner=assertion.repository_owner" \
+       --attribute-condition="assertion.repository == '${GITHUB_REPO}'"
+
+   gcloud iam service-accounts add-iam-policy-binding "$SA_EMAIL" \
+     --project="$PROJECT_ID" \
+     --role="roles/iam.workloadIdentityUser" \
+     --member="principalSet://iam.googleapis.com/projects/${PROJECT_NUMBER}/locations/global/workloadIdentityPools/github-pool/attribute.repository/${GITHUB_REPO}"
+
+   echo ""
+   echo "GCP_WORKLOAD_IDENTITY_PROVIDER:"
+   gcloud iam workload-identity-pools providers describe github-provider \
+     --project="$PROJECT_ID" \
+     --location="global" \
+     --workload-identity-pool="github-pool" \
+     --format="value(name)"
+   echo "GCP_SERVICE_ACCOUNT:"
+   echo "$SA_EMAIL"
+   ```
+3. Copy the two printed values (`GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_SERVICE_ACCOUNT`).
 
 ---
 
@@ -60,14 +100,15 @@ In GitHub repo **Settings → Secrets and variables → Actions → Repository s
 
 | Secret Name | Value |
 | :--- | :--- |
-| `GCP_PROJECT_ID` | Your GCP Project ID from Step 1 |
-| `GCP_SA_KEY` | Full contents of the JSON key downloaded in Step 3 |
-| `DATABASE_URL` | Your Neon (`sslmode=require`) or Cloud SQL PostgreSQL connection string |
+| `GCP_PROJECT_ID` | Your GCP Project ID from Step 1 (e.g. `project-93fe5be4-9ae1-4b9f-9a6`) |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | Full provider path printed in Step 3 (`projects/.../providers/github-provider`) |
+| `GCP_SERVICE_ACCOUNT` | `bell2bite-github-deploy@<GCP_PROJECT_ID>.iam.gserviceaccount.com` |
+| `DATABASE_URL` | Your Neon (`sslmode=require`) PostgreSQL connection string |
 | `JWT_SECRET` | Any random string of **32+ characters** |
 | `CRAVEGRAPH_AGGREGATION_SALT` | Any random string of **32+ characters** |
 | `WORKER_AUTH_TOKEN` | Any random string of **24+ characters** (protects `/jobs/*` and `/pubsub/push`) |
 
-*(Optional: only add `REDIS_URL` if you later provision Memorystore or Upstash Redis; omit it for `$0` staging.)*
+*(Legacy accounts without `iam.disableServiceAccountKeyCreation` may alternatively use `GCP_SA_KEY`, and `REDIS_URL` stays omitted for `$0` staging.)*
 
 ---
 
