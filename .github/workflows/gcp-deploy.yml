@@ -100,6 +100,7 @@ jobs:
           npm ci
           npm run typecheck
           npm test
+          npm --workspace=@bell2bite/swiggy-mcp test
 
       - name: Run database migrations (and optional staging demo seed)
         if: ${{ inputs.run_migrations == true || (inputs.seed_demo == true && inputs.environment == 'staging') }}
@@ -156,7 +157,7 @@ jobs:
           fi
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
 
-      - name: Build and push slim production images
+      - name: Build and push slim backend images (Core API, Workers, Intelligence)
         env:
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           REGION: ${{ inputs.region }}
@@ -166,15 +167,21 @@ jobs:
           REGISTRY="${REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/bell2bite"
           CORE_IMAGE="${REGISTRY}/core-api:${TAG}"
           WORKERS_IMAGE="${REGISTRY}/workers:${TAG}"
+          INTELLIGENCE_IMAGE="${REGISTRY}/intelligence:${TAG}"
+          WEB_IMAGE="${REGISTRY}/web:${TAG}"
 
           docker build -f services/core-api/Dockerfile -t "$CORE_IMAGE" .
           docker build -f services/workers/Dockerfile -t "$WORKERS_IMAGE" .
+          docker build -f services/intelligence/Dockerfile -t "$INTELLIGENCE_IMAGE" .
 
           docker push "$CORE_IMAGE"
           docker push "$WORKERS_IMAGE"
+          docker push "$INTELLIGENCE_IMAGE"
 
           echo "CORE_IMAGE=$CORE_IMAGE" >> "$GITHUB_ENV"
           echo "WORKERS_IMAGE=$WORKERS_IMAGE" >> "$GITHUB_ENV"
+          echo "INTELLIGENCE_IMAGE=$INTELLIGENCE_IMAGE" >> "$GITHUB_ENV"
+          echo "WEB_IMAGE=$WEB_IMAGE" >> "$GITHUB_ENV"
 
       - name: Ensure Pub/Sub topics exist (main + dead-letter)
         run: |
@@ -185,7 +192,7 @@ jobs:
             fi
           done
 
-      - name: Deploy Core API & Workers strictly in Always-Free Tier (min-instances=0)
+      - name: Deploy Intelligence, Core API, Workers & Web strictly in Always-Free Tier (min-instances=0)
         env:
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           REGION: ${{ inputs.region }}
@@ -195,8 +202,26 @@ jobs:
           CRAVEGRAPH_AGGREGATION_SALT: ${{ secrets.CRAVEGRAPH_AGGREGATION_SALT }}
           WORKER_AUTH_TOKEN: ${{ secrets.WORKER_AUTH_TOKEN }}
           REDIS_URL: ${{ secrets.REDIS_URL }}
+          FOOD_PROVIDER_ADAPTER_URL: ${{ vars.FOOD_PROVIDER_ADAPTER_URL }}
+          SWIGGY_MCP_URL: ${{ vars.SWIGGY_MCP_URL }}
+          SWIGGY_MCP_TOKEN: ${{ secrets.SWIGGY_MCP_TOKEN }}
         run: |
           set -euo pipefail
+          gcloud run deploy bell2bite-intelligence \
+            --image="$INTELLIGENCE_IMAGE" \
+            --region="$REGION" \
+            --platform=managed \
+            --allow-unauthenticated \
+            --no-cpu-boost \
+            --min-instances=0 \
+            --max-instances=2 \
+            --memory=256Mi \
+            --cpu=1
+
+          INTELLIGENCE_URL=$(gcloud run services describe bell2bite-intelligence --region="$REGION" --format='value(status.url)')
+          export INTELLIGENCE_URL
+          echo "INTELLIGENCE_URL=$INTELLIGENCE_URL" >> "$GITHUB_ENV"
+
           node -e '
             const fs = require("fs");
             const toYaml = (obj) =>
@@ -218,6 +243,11 @@ jobs:
               DATABASE_URL: process.env.DATABASE_URL,
               JWT_SECRET: process.env.JWT_SECRET,
               CRAVEGRAPH_AGGREGATION_SALT: process.env.CRAVEGRAPH_AGGREGATION_SALT,
+              INTELLIGENCE_BASE_URL: process.env.INTELLIGENCE_URL,
+              INTELLIGENCE_TIMEOUT_MS: "2500",
+              FOOD_PROVIDER_ADAPTER_URL: (process.env.FOOD_PROVIDER_ADAPTER_URL || "").trim(),
+              SWIGGY_MCP_URL: (process.env.SWIGGY_MCP_URL || "").trim(),
+              SWIGGY_MCP_TOKEN: (process.env.SWIGGY_MCP_TOKEN || "").trim(),
             };
             const workersEnv = {
               NODE_ENV: "production",
@@ -258,12 +288,50 @@ jobs:
             --cpu=1 \
             --env-vars-file=/tmp/workers-env.yaml
 
-          rm -f /tmp/core-env.yaml /tmp/workers-env.yaml
-
           CORE_URL=$(gcloud run services describe bell2bite-core-api --region="$REGION" --format='value(status.url)')
           WORKERS_URL=$(gcloud run services describe bell2bite-workers --region="$REGION" --format='value(status.url)')
+          export CORE_URL
+
+          docker build \
+            --build-arg NEXT_PUBLIC_CORE_API_URL="$CORE_URL" \
+            --build-arg NEXT_PUBLIC_ALLOW_DEMO_AUTH="$([ "$TARGET_ENV" = "production" ] && echo "false" || echo "true")" \
+            -f apps/web/Dockerfile -t "$WEB_IMAGE" .
+          docker push "$WEB_IMAGE"
+
+          node -e '
+            const fs = require("fs");
+            const isProd = process.env.TARGET_ENV === "production";
+            const webEnv = {
+              NODE_ENV: "production",
+              CORE_API_URL: process.env.CORE_URL,
+              NEXT_PUBLIC_CORE_API_URL: process.env.CORE_URL,
+              NEXT_PUBLIC_ALLOW_DEMO_AUTH: isProd ? "false" : "true",
+            };
+            fs.writeFileSync(
+              "/tmp/web-env.yaml",
+              Object.entries(webEnv).map(([k, v]) => `${k}: ${JSON.stringify(String(v))}`).join("\n") + "\n"
+            );
+          '
+
+          gcloud run deploy bell2bite-web \
+            --image="$WEB_IMAGE" \
+            --region="$REGION" \
+            --platform=managed \
+            --allow-unauthenticated \
+            --no-cpu-boost \
+            --min-instances=0 \
+            --max-instances=2 \
+            --memory=512Mi \
+            --cpu=1 \
+            --env-vars-file=/tmp/web-env.yaml
+
+          WEB_URL=$(gcloud run services describe bell2bite-web --region="$REGION" --format='value(status.url)')
+
+          rm -f /tmp/core-env.yaml /tmp/workers-env.yaml /tmp/web-env.yaml
+
           echo "CORE_URL=$CORE_URL" >> "$GITHUB_ENV"
           echo "WORKERS_URL=$WORKERS_URL" >> "$GITHUB_ENV"
+          echo "WEB_URL=$WEB_URL" >> "$GITHUB_ENV"
 
       - name: Configure Pub/Sub push subscription (and optional Cloud Scheduler)
         env:
@@ -330,7 +398,7 @@ jobs:
           GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
           REGION: ${{ inputs.region }}
         run: |
-          for pkg in core-api workers; do
+          for pkg in core-api workers intelligence web; do
             DIGESTS=$(gcloud artifacts docker images list "${REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/bell2bite/${pkg}" \
               --include-tags --sort-by="~UPDATE_TIME" --format="value(version)" | tail -n +2 || true)
             for d in $DIGESTS; do
@@ -341,17 +409,23 @@ jobs:
       - name: Verify live Cloud Run /health & /ready and write summary
         run: |
           set -euo pipefail
+          curl -fsS "${INTELLIGENCE_URL}/health"
+          echo ""
           curl -fsS "${CORE_URL}/health"
           echo ""
           curl -fsS "${CORE_URL}/ready"
           echo ""
           curl -fsS "${WORKERS_URL}/ready"
           echo ""
+          curl -fsS "${WEB_URL}/api/config"
+          echo ""
           {
             echo "### Bell2Bite GCP Always-Free Deployment Complete"
             echo ""
             echo "- **Environment**: \`${{ inputs.environment }}\` (\`${{ inputs.region }}\`, \`min-instances=0\`)"
+            echo "- **Web App HTTPS URL**: ${WEB_URL}"
             echo "- **Core API HTTPS URL (use for \`core_api_url\` / \`EXPO_PUBLIC_CORE_API_URL\`)**: ${CORE_URL}"
+            echo "- **FastAPI Intelligence HTTPS URL**: ${INTELLIGENCE_URL}"
             echo "- **Workers Service URL (set as \`WORKERS_URL\` secret/variable for GitHub cron if GCP Scheduler disabled)**: ${WORKERS_URL}"
             echo "- **Pub/Sub Topic**: \`bell2bite-domain-events\` (DLQ: \`bell2bite-domain-events-dlq\`)"
           } >> "$GITHUB_STEP_SUMMARY"

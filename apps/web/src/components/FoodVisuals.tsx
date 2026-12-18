@@ -4,6 +4,26 @@ import React from "react";
 import { Flame, Leaf, MapPin, Salad, Soup, Utensils, UtensilsCrossed } from "lucide-react";
 
 const PHOTO_MAP: Record<string, { src: string; badge: string; alt: string }> = {
+  rest_123: {
+    src: "/images/dosa.jpg",
+    badge: "SOUTH GATE",
+    alt: "Udupi Campus Express Dosa",
+  },
+  rest_456: {
+    src: "/images/bowl.jpg",
+    badge: "BOWL BAR",
+    alt: "Quad Bowl Bar Grain Bowl",
+  },
+  rest_789: {
+    src: "/images/biryani.jpg",
+    badge: "THALI COUNTER",
+    alt: "Central Thali Counter",
+  },
+  rest_999: {
+    src: "/images/wrap.jpg",
+    badge: "EXTENDED ETA",
+    alt: "Slow Stone Pizzeria",
+  },
   cand_bowl_express: {
     src: "/images/bowl.jpg",
     badge: "BOWL BAR",
@@ -26,7 +46,7 @@ const PHOTO_MAP: Record<string, { src: string; badge: string; alt: string }> = {
   },
   cand_salad_bar: {
     src: "/images/salad.jpg",
-    badge: "PAUSED",
+    badge: "FRESH GREENS",
     alt: "Crispy Falafel & Quinoa Salad",
   },
 };

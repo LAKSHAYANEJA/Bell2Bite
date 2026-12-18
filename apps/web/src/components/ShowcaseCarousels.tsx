@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { MealWindow, RankedFoodCandidate, TimetableSlot } from "@/contracts";
 import { getCandidatePhoto } from "@/components/FoodVisuals";
+import { getTodayIstDate, getWeekdayFromIsoDate } from "@/lib/core-api";
 import { useBell2Bite } from "@/lib/bell2bite-store";
 
 interface HeroSpotlightProps {
@@ -43,13 +44,21 @@ export function HeroSpotlightCarousel({
   onQuickComboFilter,
   mobileSearchSlot,
 }: HeroSpotlightProps) {
+  const { selectedDate, setSelectedDate } = useBell2Bite();
   const [slide, setSlide] = useState(0);
   const [paused, setPaused] = useState(false);
   const [showTimetableEditor, setShowTimetableEditor] = useState(false);
+  const [newWeekday, setNewWeekday] = useState<TimetableSlot["weekday"]>(() =>
+    getWeekdayFromIsoDate(getTodayIstDate())
+  );
   const [newStart, setNewStart] = useState("15:00");
   const [newEnd, setNewEnd] = useState("16:00");
   const [newCode, setNewCode] = useState("EC-399");
   const [newTitle, setNewTitle] = useState("AI Systems Seminar");
+
+  useEffect(() => {
+    setNewWeekday(getWeekdayFromIsoDate(selectedDate));
+  }, [selectedDate]);
 
   const TOTAL_SLIDES = 3;
 
@@ -71,7 +80,7 @@ export function HeroSpotlightCarousel({
     e.preventDefault();
     if (!newTitle.trim()) return;
     addTimetableSlot({
-      weekday: "TUE",
+      weekday: newWeekday,
       start_time: newStart,
       end_time: newEnd,
       course_code: newCode.trim() || "CLS",
@@ -273,6 +282,35 @@ export function HeroSpotlightCarousel({
         {/* Inline Timetable Editor Drawer */}
         {showTimetableEditor && (
           <div className="mt-5 pt-4 border-t border-white/15 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="font-bold text-slate-300">
+                Active Date: <strong className="text-yellow-300">{selectedDate} ({getWeekdayFromIsoDate(selectedDate)})</strong>
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedDate(getTodayIstDate())}
+                  className={`px-2.5 py-1 rounded-full font-bold cursor-pointer ${
+                    selectedDate === getTodayIstDate()
+                      ? "bg-orange-500 text-white"
+                      : "bg-white/10 text-slate-200 hover:bg-white/20"
+                  }`}
+                >
+                  Today (IST)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDate("2026-12-15")}
+                  className={`px-2.5 py-1 rounded-full font-bold cursor-pointer ${
+                    selectedDate === "2026-12-15"
+                      ? "bg-orange-500 text-white"
+                      : "bg-white/10 text-slate-200 hover:bg-white/20"
+                  }`}
+                >
+                  Tue Demo (Dec 15)
+                </button>
+              </div>
+            </div>
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               {timetable.map((slot) => (
                 <div
@@ -281,7 +319,7 @@ export function HeroSpotlightCarousel({
                 >
                   <div>
                     <div className="text-[11px] font-bold text-yellow-300">
-                      {slot.start_time}–{slot.end_time} · {slot.course_code}
+                      {slot.weekday} · {slot.start_time}–{slot.end_time} · {slot.course_code}
                     </div>
                     <div className="text-xs font-bold text-white mt-0.5">{slot.course_title}</div>
                     <div className="text-[11px] text-slate-400">{slot.building_zone}</div>
@@ -298,6 +336,17 @@ export function HeroSpotlightCarousel({
               ))}
             </div>
             <form onSubmit={handleAddSlot} className="flex flex-wrap gap-2 items-center">
+              <select
+                value={newWeekday}
+                onChange={(e) => setNewWeekday(e.target.value as TimetableSlot["weekday"])}
+                className="bg-[#0b132b] border border-white/20 rounded-xl px-2.5 py-1.5 text-xs text-white"
+              >
+                {(["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"] as const).map((day) => (
+                  <option key={day} value={day}>
+                    {day}
+                  </option>
+                ))}
+              </select>
               <input
                 type="time"
                 value={newStart}
@@ -434,7 +483,7 @@ export function QuickPickAutoCarousel({
             Ready before {nextClassTime}
           </h2>
           <p className="text-xs text-slate-500 font-medium">
-            Fastest verified dishes ranked by kitchen distance
+            Fastest break-fit picks ranked by prep + delivery ETA
           </p>
         </div>
 

@@ -119,7 +119,16 @@ function MobileTabArtwork({ href }: { href: string }) {
 
 export function Navbar() {
   const pathname = usePathname();
-  const { activeWindow, mealWindows, setActiveWindowId, profile, openTables } = useBell2Bite();
+  const {
+    activeWindow,
+    mealWindows,
+    setActiveWindowId,
+    profile,
+    openTables,
+    coreSyncStatus,
+    activePersona,
+    switchDemoAccount,
+  } = useBell2Bite();
   const [chiming, setChiming] = useState(false);
   const [showFloatingBreak, setShowFloatingBreak] = useState(false);
 
@@ -185,6 +194,40 @@ export function Navbar() {
                 }`}
               >
                 {mw.start_time}–{mw.end_time}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="space-y-1.5 pt-2 border-t border-white/10">
+          <div className="flex items-center justify-between text-[10px] font-bold text-slate-300 uppercase tracking-wider">
+            <span>Demo Account Switch</span>
+            <span className={coreSyncStatus === "live" ? "text-emerald-400" : "text-amber-300"}>
+              {coreSyncStatus === "live" ? "Core API Live" : coreSyncStatus === "connecting" ? "Syncing..." : "Fallback"}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(
+              [
+                ["maya", "Maya K."],
+                ["arjun", "Arjun R."],
+                ["rohan", "Rohan S."],
+                ["canteen_partner", "Partner"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => {
+                  void switchDemoAccount(key);
+                  setShowFloatingBreak(false);
+                }}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer ${
+                  activePersona === key
+                    ? "bg-yellow-400 text-[#0b132b] border-yellow-300"
+                    : "bg-white/[0.06] text-slate-200 border-white/10 hover:bg-white/15"
+                }`}
+              >
+                {label}
               </button>
             ))}
           </div>

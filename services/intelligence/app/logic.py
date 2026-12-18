@@ -1,186 +1,299 @@
 import re
-from datetime import datetime, timezone, timedelta
-from typing import List
+from datetime import datetime, timedelta, timezone
+from typing import Dict, List, Optional, Tuple
 
 from .schemas import (
-    CandidateInput,
-    FilterInput,
-    InterpretResponse,
-    MealWindowInput,
-    PreferencesInput,
-    RankedCandidateOut,
+    AssistantIntent,
+    AssistantInterpretRequest,
+    AssistantInterpretResponse,
+    BudgetBand,
+    CampusZone,
+    DiscoveryFilterInput,
+    ProviderFreshness,
+    RankRecommendationsRequest,
+    RankRecommendationsResponse,
+    RankedCandidate,
+    ReasonCode,
+    ScoreBand,
 )
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
 DISALLOWED_TRANSACTION_PATTERNS = re.compile(
-    r"\b(order now|place order|pay|checkout|upi|card|book table|approve request|delete timetable)\b",
+    r"\b(order now|place order|pay|checkout|upi|card|wallet|refund|book table|approve request|delete timetable)\b",
     re.IGNORECASE,
 )
+
+BUDGET_ORDER: Dict[BudgetBand, int] = {
+    BudgetBand.UNDER_100: 1,
+    BudgetBand.BAND_100_200: 2,
+    BudgetBand.BAND_200_350: 3,
+    BudgetBand.BAND_350_PLUS: 4,
+}
+
+CUISINE_KEYWORDS: List[Tuple[str, str]] = [
+    ("south indian", "south_indian"),
+    ("dosa", "south_indian"),
+    ("idli", "south_indian"),
+    ("north indian", "north_indian"),
+    ("thali", "north_indian"),
+    ("bowl", "bowls"),
+    ("healthy", "healthy"),
+    ("salad", "salads"),
+    ("wrap", "wraps"),
+    ("roll", "wraps"),
+    ("biryani", "biryani"),
+    ("pizza", "pizza"),
+]
+
+DIETARY_KEYWORDS: List[Tuple[str, str]] = [
+    ("vegan", "vegan"),
+    ("jain", "jain"),
+    ("eggetarian", "eggetarian"),
+    ("high protein", "high_protein"),
+    ("protein", "high_protein"),
+    ("vegetarian", "veg"),
+    ("veg", "veg"),
+]
+
+ZONE_KEYWORDS: List[Tuple[str, CampusZone]] = [
+    ("south gate", CampusZone.SOUTH_GATE),
+    ("north quad", CampusZone.NORTH_QUAD),
+    ("central canteen", CampusZone.CENTRAL_CANTEEN),
+    ("canteen", CampusZone.CENTRAL_CANTEEN),
+    ("engineering", CampusZone.ENGINEERING_BLOCK),
+    ("hostel", CampusZone.HOSTEL_ZONE),
+    ("library", CampusZone.LIBRARY_PLAZA),
+]
 
 
 def now_ist_iso() -> str:
     return datetime.now(IST).isoformat(timespec="seconds")
 
 
-def rank_candidates_deterministic(
-    meal_window: MealWindowInput,
-    preferences: PreferencesInput,
-    filters: FilterInput,
-    candidates: List[CandidateInput],
-) -> List[RankedCandidateOut]:
-    """Deterministically rank food candidates by meal-window fit, budget, cuisine, diet, and availability."""
-    effective_budget = filters.max_budget_inr or preferences.budget_band_inr
-    veg_required = (
-        filters.veg_only
-        if filters.veg_only is not None
-        else preferences.dietary in {"VEG", "VEGAN", "JAIN"}
-    )
-    max_eta = filters.max_eta_minutes or meal_window.usable_minutes
+def _budget_band_for_inr(amount_inr: int) -> BudgetBand:
+    if amount_inr <= 100:
+        return BudgetBand.UNDER_100
+    if amount_inr <= 200:
+        return BudgetBand.BAND_100_200
+    if amount_inr <= 350:
+        return BudgetBand.BAND_200_350
+    return BudgetBand.BAND_350_PLUS
 
-    scored: List[RankedCandidateOut] = []
-    for c in candidates:
-        total_eta = c.prep_minutes + c.delivery_minutes
-        buffer_remaining = meal_window.usable_minutes - total_eta
-        fits_window = c.is_available and total_eta <= max_eta and buffer_remaining >= 0
 
-        score = 50
-        reasons_codes: List[str] = []
-        reason_labels: List[str] = []
+def rank_candidates_canonical(
+    payload: RankRecommendationsRequest,
+) -> RankRecommendationsResponse:
+    """Statelessly rank provider candidates against a bounded meal window and filters."""
+    filter_cuisines = {cu.lower() for cu in payload.filters.cuisines}
+    filter_dietary = {d.lower() for d in payload.filters.dietary_tags}
+
+    scored: List[Tuple[Tuple[int, int, int, int, str], RankedCandidate]] = []
+
+    for c in payload.candidates:
+        reasons: List[ReasonCode] = []
+        score = 0
+
+        fits_window = (
+            c.is_available
+            and c.estimated_total_minutes <= payload.meal_window.available_minutes
+        )
 
         if not c.is_available:
-            score -= 45
-            reasons_codes.append("KITCHEN_UNAVAILABLE")
-            reason_labels.append("Currently paused")
+            score -= 100
         elif fits_window:
-            score += 24 if buffer_remaining >= 10 else 14
-            reasons_codes.append("FITS_WINDOW")
-            reason_labels.append(f"Fits window (+{buffer_remaining}m spare)")
+            spare = payload.meal_window.available_minutes - c.estimated_total_minutes
+            score += 4 if spare >= 10 else 3
+            reasons.append(ReasonCode.FITS_TIME_WINDOW)
         else:
-            score -= 22
-            reasons_codes.append("EXCEEDS_WINDOW")
-            reason_labels.append(f"Too tight ({total_eta}m > {meal_window.usable_minutes}m)")
+            score -= 2
 
-        if c.price_for_one_inr <= effective_budget:
-            score += 14
-            reasons_codes.append("WITHIN_BUDGET")
-            reason_labels.append(f"Under ₹{effective_budget}")
+        within_band = (
+            payload.filters.budget_band is None
+            or BUDGET_ORDER[c.budget_band] <= BUDGET_ORDER[payload.filters.budget_band]
+        )
+        within_minor = (
+            payload.filters.max_budget_minor is None
+            or c.estimated_price_minor <= payload.filters.max_budget_minor
+        )
+        if within_band and within_minor:
+            score += 2
+            reasons.append(ReasonCode.WITHIN_BUDGET)
         else:
-            score -= 10
+            score -= 1
 
-        if veg_required:
-            if c.is_veg_friendly:
-                score += 8
-                reasons_codes.append("DIET_MATCH")
-                reason_labels.append("Veg friendly")
+        cand_cuisines = {cu.lower() for cu in c.cuisines}
+        if filter_cuisines:
+            if filter_cuisines & cand_cuisines:
+                score += 2
+                reasons.append(ReasonCode.MATCHES_CUISINE)
             else:
-                score -= 25
+                score -= 1
 
-        preferred_set = {x.lower() for x in preferences.favorite_cuisines}
-        cand_cuisines = {x.lower() for x in c.cuisines}
-        if filters.cuisine and filters.cuisine.lower() not in cand_cuisines:
-            score -= 14
-        elif preferred_set & cand_cuisines:
-            score += 8
-            reasons_codes.append("CUISINE_MATCH")
-            reason_labels.append("Matches favorites")
+        cand_dietary = {d.lower() for d in c.dietary_tags}
+        if filter_dietary:
+            if filter_dietary.issubset(cand_dietary):
+                score += 2
+                reasons.append(ReasonCode.MATCHES_DIETARY)
+            else:
+                score -= 3
 
-        if c.distance_km <= 1.0:
-            score += 5
-            reasons_codes.append("NEAR_CAMPUS")
-            reason_labels.append(f"{c.distance_km:.1f} km away")
+        if payload.filters.area_id is not None and c.area_id == payload.filters.area_id:
+            score += 1
+            reasons.append(ReasonCode.NEAR_CAMPUS_ZONE)
 
-        if c.rating >= 4.5:
-            score += 3
+        if c.freshness == ProviderFreshness.PROVIDER_LIVE:
+            score += 1
+            reasons.append(ReasonCode.FRESH_PROVIDER_DATA)
+        elif c.freshness == ProviderFreshness.PROVIDER_CACHED:
+            reasons.append(ReasonCode.CACHED_PROVIDER_DATA)
+        else:
+            reasons.append(ReasonCode.DEMO_FALLBACK_DATA)
 
-        clamped = max(0, min(100, score))
-        band = "HIGH" if clamped >= 80 and fits_window else ("GOOD" if clamped >= 60 and c.is_available else "TIGHT")
+        if not c.is_available:
+            score_band = ScoreBand.LOW
+        elif fits_window and score >= 5:
+            score_band = ScoreBand.HIGH
+        elif fits_window or score >= 3:
+            score_band = ScoreBand.MEDIUM
+        else:
+            score_band = ScoreBand.LOW
 
-        scored.append(
-            RankedCandidateOut(
-                **c.model_dump(),
-                rank=0,
-                score=clamped,
-                score_band=band,
-                fits_window=fits_window,
-                total_eta_minutes=total_eta,
-                buffer_remaining_minutes=buffer_remaining,
-                reason_codes=reasons_codes,
-                reason_labels=reason_labels[:3],
-            )
+        sort_key = (
+            1 if c.is_available else 0,
+            1 if fits_window else 0,
+            score,
+            -c.estimated_total_minutes,
+            c.candidate_id,
         )
+        ranked = RankedCandidate(
+            candidate_id=c.candidate_id,
+            score_band=score_band,
+            reason_codes=reasons,
+            estimated_total_minutes=c.estimated_total_minutes,
+            freshness=c.freshness,
+        )
+        scored.append((sort_key, ranked))
 
-    scored.sort(key=lambda item: (item.is_available, item.fits_window, item.score), reverse=True)
-    for idx, item in enumerate(scored, start=1):
-        item.rank = idx
-    return scored
+    scored.sort(
+        key=lambda item: (item[0][0], item[0][1], item[0][2], item[0][3]),
+        reverse=True,
+    )
+
+    return RankRecommendationsResponse(
+        ranked_candidates=[item[1] for item in scored],
+        model_version="bell2bite-intelligence-v1",
+        fallback_used=False,
+        generated_at=now_ist_iso(),
+    )
 
 
-def interpret_query_deterministic(query_text: str) -> InterpretResponse:
-    """Safely parse natural-language food/table filters without transaction execution authority."""
-    q = query_text.strip()
+def _pick_allowed_intent(
+    desired: List[AssistantIntent],
+    allowed: List[AssistantIntent],
+) -> AssistantIntent:
+    for candidate in desired:
+        if candidate in allowed:
+            return candidate
+    if AssistantIntent.CLARIFY_TIME_WINDOW in allowed:
+        return AssistantIntent.CLARIFY_TIME_WINDOW
+    return allowed[0]
+
+
+def interpret_query_canonical(
+    payload: AssistantInterpretRequest,
+) -> AssistantInterpretResponse:
+    """Safely extract canonical discovery filters without transaction authority."""
+    q = payload.user_text.strip()
     if DISALLOWED_TRANSACTION_PATTERNS.search(q):
-        return InterpretResponse(
-            intent="unsupported",
-            filters=FilterInput(),
+        return AssistantInterpretResponse(
+            intent=_pick_allowed_intent(
+                [AssistantIntent.UNSUPPORTED], payload.allowed_intents
+            ),
+            structured_filters=DiscoveryFilterInput(),
             clarification_needed=False,
-            safe_message="Assistant only sets discovery filters — it cannot place orders, process payments, or modify timetables.",
-            fallback_used=True,
+            safe_response="Assistant only sets discovery filters — it cannot place orders, pay, approve Open Tables, or edit your timetable.",
         )
 
-    budget_match = re.search(r"(?:under|below|max|₹|rs\.?)\s*(\d{2,3})", q, re.IGNORECASE)
-    eta_match = re.search(r"(\d{1,2})\s*(?:min|mins|minutes)", q, re.IGNORECASE)
-    veg_only = True if re.search(r"\b(veg|vegetarian|vegan)\b", q, re.IGNORECASE) else None
+    lower = q.lower()
+    budget_match = re.search(
+        r"(?:under|below|max|less than|<=|₹|rs\.?)\s*(\d{2,4})", q, re.IGNORECASE
+    )
+    max_budget_minor: Optional[int] = None
+    budget_band: Optional[BudgetBand] = None
+    if budget_match:
+        inr_val = int(budget_match.group(1))
+        if inr_val > 0:
+            max_budget_minor = inr_val * 100
+            budget_band = _budget_band_for_inr(inr_val)
 
-    cuisine = None
-    for kw, label in [
-        ("dosa", "South Indian"),
-        ("south indian", "South Indian"),
-        ("bowl", "Bowls"),
-        ("roll", "Wraps"),
-        ("wrap", "Wraps"),
-        ("biryani", "Biryani"),
-        ("salad", "Salads"),
-    ]:
-        if kw in q.lower():
-            cuisine = label
+    cuisines: List[str] = []
+    for kw, slug in CUISINE_KEYWORDS:
+        if kw in lower and slug not in cuisines:
+            cuisines.append(slug)
+
+    dietary_tags: List[str] = []
+    for kw, tag in DIETARY_KEYWORDS:
+        if re.search(rf"\b{re.escape(kw)}\b", lower) and tag not in dietary_tags:
+            dietary_tags.append(tag)
+
+    explicit_area: Optional[CampusZone] = None
+    for kw, zone in ZONE_KEYWORDS:
+        if kw in lower:
+            explicit_area = zone
             break
 
-    if re.search(r"\b(open table|group|afterclass|join|split)\b", q, re.IGNORECASE):
-        return InterpretResponse(
-            intent="find_open_table",
-            filters=FilterInput(
-                max_budget_inr=int(budget_match.group(1)) if budget_match else None,
-                cuisine=cuisine,
-                veg_only=veg_only,
-            ),
-            safe_message="Showing matching AFTERCLASS Open Tables based on your criteria.",
-            fallback_used=True,
-        )
-
-    parsed_filters = FilterInput(
-        max_budget_inr=int(budget_match.group(1)) if budget_match else None,
-        cuisine=cuisine,
-        veg_only=veg_only,
-        max_eta_minutes=int(eta_match.group(1)) if eta_match else None,
+    filters = DiscoveryFilterInput(
+        budget_band=budget_band,
+        max_budget_minor=max_budget_minor,
+        cuisines=cuisines,
+        dietary_tags=dietary_tags,
+        area_id=explicit_area,
     )
-    has_any = any(v is not None for v in parsed_filters.model_dump().values())
 
-    if not has_any:
-        return InterpretResponse(
-            intent="filter_food",
-            filters=parsed_filters,
+    has_signal = bool(
+        budget_band is not None
+        or max_budget_minor is not None
+        or cuisines
+        or dietary_tags
+        or filters.area_id is not None
+    )
+
+    if not has_signal:
+        return AssistantInterpretResponse(
+            intent=_pick_allowed_intent(
+                [AssistantIntent.CLARIFY_TIME_WINDOW, AssistantIntent.FILTER_CUISINE],
+                payload.allowed_intents,
+            ),
+            structured_filters=DiscoveryFilterInput(),
             clarification_needed=True,
-            clarification_prompt="Try adding a budget, time, or food type (e.g. 'veg under 140 in 25 min' or 'south indian').",
-            safe_message="No strict filter detected; showing full schedule-ranked feed.",
-            fallback_used=True,
+            safe_response="Try specifying a budget, cuisine, or diet (for example: 'veg south indian under ₹100').",
         )
 
-    intent = "find_quick_bite" if parsed_filters.max_eta_minutes else "filter_food"
-    return InterpretResponse(
-        intent=intent,
-        filters=parsed_filters,
+    desired: List[AssistantIntent] = []
+    if budget_band is not None or max_budget_minor is not None:
+        desired.append(AssistantIntent.FILTER_BUDGET)
+    if dietary_tags:
+        desired.append(AssistantIntent.FILTER_DIETARY)
+    if cuisines:
+        desired.append(AssistantIntent.FILTER_CUISINE)
+    desired.append(AssistantIntent.CLARIFY_TIME_WINDOW)
+
+    chosen_intent = _pick_allowed_intent(desired, payload.allowed_intents)
+    parts: List[str] = []
+    if dietary_tags:
+        parts.append(", ".join(dietary_tags))
+    if cuisines:
+        parts.append(", ".join(c.replace("_", " ") for c in cuisines))
+    if max_budget_minor is not None:
+        parts.append(f"under ₹{max_budget_minor // 100}")
+    if filters.area_id is not None:
+        parts.append(f"near {filters.area_id.value.replace('_', ' ')}")
+
+    summary = " ".join(parts) if parts else "matching"
+    return AssistantInterpretResponse(
+        intent=chosen_intent,
+        structured_filters=filters,
         clarification_needed=False,
-        safe_message="Applied deterministic discovery filters.",
-        fallback_used=True,
+        safe_response=f"Applying discovery filters for {summary}.",
     )

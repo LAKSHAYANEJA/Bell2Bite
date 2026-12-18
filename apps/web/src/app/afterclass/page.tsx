@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Plus, ShieldAlert, X, Ban, MapPin, Clock } from "lucide-react";
+import { Check, Plus, ShieldAlert, X, Ban, MapPin, Clock, Lock } from "lucide-react";
+import { ZONE_LABELS } from "@/lib/core-api";
 import { useBell2Bite } from "@/lib/bell2bite-store";
 
 export default function AfterClassPage() {
@@ -24,13 +25,14 @@ export default function AfterClassPage() {
 
   const [title, setTitle] = useState("");
   const [mealTime, setMealTime] = useState("Today • 13:10 – 13:50 IST");
-  const [cuisine, setCuisine] = useState("Bowls");
+  const [cuisine, setCuisine] = useState("South Indian");
   const [budget, setBudget] = useState(150);
-  const [area, setArea] = useState("Landran Gate Zone");
+  const [areaId, setAreaId] = useState("south_gate");
+  const [venueNote, setVenueNote] = useState("Meet at South Gate counter #2");
   const [maxSeats, setMaxSeats] = useState(4);
 
   const visibleTables = openTables.filter((tbl) => {
-    if (blockedHosts.includes(tbl.host_name)) return false;
+    if (blockedHosts.includes(tbl.host_user_id ?? "")) return false;
     if (tab === "mine" && !tbl.is_mine) return false;
     if (tab === "browse" && tbl.is_mine) return false;
     if (cuisineFilter !== "ALL" && tbl.cuisine !== cuisineFilter) return false;
@@ -38,23 +40,30 @@ export default function AfterClassPage() {
   });
 
   const myTableCount = openTables.filter((t) => t.is_mine).length;
-  const browseTableCount = openTables.filter((t) => !t.is_mine && !blockedHosts.includes(t.host_name)).length;
+  const browseTableCount = openTables.filter(
+    (t) => !t.is_mine && !blockedHosts.includes(t.host_user_id ?? "")
+  ).length;
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    createOpenTable({
+    const areaLabel = ZONE_LABELS[areaId] ?? "Campus Zone";
+    const res = await createOpenTable({
       title: title.trim(),
       meal_time_label: mealTime,
       cuisine,
       budget_band_inr: budget,
-      coarse_area: area,
+      coarse_area: areaLabel,
+      area_id: areaId,
+      venue_note: venueNote.trim() || undefined,
       max_seats: maxSeats,
     });
-    setTitle("");
-    setShowCreate(false);
-    setTab("mine");
-    setFeedback("Open Table published! Only coarse campus zone & meal time are visible.");
+    setFeedback(res.message);
+    if (res.ok) {
+      setTitle("");
+      setShowCreate(false);
+      setTab("mine");
+    }
   };
 
   return (
@@ -81,7 +90,13 @@ export default function AfterClassPage() {
         </div>
       </section>
 
-      {!profile.consents.afterclass_opt_in && (
+      {profile.role === "partner_viewer" && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 text-xs font-bold text-amber-950">
+          Signed in as Partner Viewer (`Campus Dining Insights`). Open Tables are restricted to student accounts — switch to Maya K. or Arjun R. in Profile or the header menu.
+        </div>
+      )}
+
+      {!profile.consents.afterclass_opt_in && profile.role !== "partner_viewer" && (
         <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 text-xs font-bold text-amber-950">
           AFTERCLASS opt-in is currently OFF in Profile. You can browse coarse tables, or turn opt-in ON to join/host.
         </div>
@@ -117,17 +132,24 @@ export default function AfterClassPage() {
             </div>
             <div>
               <label className="text-xs font-bold text-slate-700">Coarse Campus Zone</label>
-              <input
-                value={area}
-                onChange={(e) => setArea(e.target.value)}
-                className="mt-1 w-full border border-slate-200 rounded-xl px-3 py-2 text-xs"
-              />
+              <select
+                value={areaId}
+                onChange={(e) => setAreaId(e.target.value)}
+                className="mt-1 w-full border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white"
+              >
+                {Object.entries(ZONE_LABELS).map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
-              <label className="text-xs font-bold text-slate-700">Time Window</label>
+              <label className="text-xs font-bold text-slate-700">Gated Meetup Note (hidden until accepted)</label>
               <input
-                value={mealTime}
-                onChange={(e) => setMealTime(e.target.value)}
+                value={venueNote}
+                onChange={(e) => setVenueNote(e.target.value)}
+                placeholder="e.g. Table near South Gate awning"
                 className="mt-1 w-full border border-slate-200 rounded-xl px-3 py-2 text-xs"
               />
             </div>
@@ -136,13 +158,18 @@ export default function AfterClassPage() {
               <select
                 value={cuisine}
                 onChange={(e) => setCuisine(e.target.value)}
-                className="mt-1 w-full border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                className="mt-1 w-full border border-slate-200 rounded-xl px-3 py-2 text-xs bg-white"
               >
-                <option>Bowls</option>
                 <option>South Indian</option>
-                <option>Wraps</option>
                 <option>North Indian</option>
+                <option>Bowls</option>
+                <option>Wraps</option>
+                <option>Salads</option>
+                <option>Biryani</option>
               </select>
+            </div>
+            <div className="hidden">
+              <input value={mealTime} onChange={(e) => setMealTime(e.target.value)} />
             </div>
             <div>
               <label className="text-xs font-bold text-slate-700">Budget Band (₹)</label>
@@ -218,7 +245,11 @@ export default function AfterClassPage() {
 
       <section className="grid md:grid-cols-2 gap-5">
         {visibleTables.map((tbl) => {
-          const alreadyRequested = tbl.requests.some((r) => r.requester_name === profile.display_name);
+          const viewerStatus = tbl.viewer_request_status?.toUpperCase() ?? null;
+          const alreadyRequested =
+            viewerStatus === "PENDING" ||
+            viewerStatus === "ACCEPTED" ||
+            tbl.requests.some((r) => r.requester_name === profile.display_name);
           const seatsLeft = Math.max(0, tbl.max_seats - tbl.filled_seats);
           const hostInitial = tbl.host_name.slice(0, 2).toUpperCase();
 
@@ -276,6 +307,20 @@ export default function AfterClassPage() {
                     <Clock className="w-3.5 h-3.5 text-orange-500" /> {tbl.meal_time_label}
                   </div>
 
+                  {tbl.venue_note ? (
+                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-950 font-semibold flex items-start gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                      <span>
+                        <strong className="font-black">Verified Meetup Spot:</strong> {tbl.venue_note}
+                      </span>
+                    </div>
+                  ) : !tbl.is_mine ? (
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5 text-[11px] text-slate-500 flex items-center gap-1.5">
+                      <Lock className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span>Exact venue note stays hidden until host accepts your request.</span>
+                    </div>
+                  ) : null}
+
                   {!tbl.is_mine && tbl.status === "OPEN" && !alreadyRequested && (
                     <input
                       value={customNoteById[tbl.id] ?? ""}
@@ -306,14 +351,20 @@ export default function AfterClassPage() {
                               <div className="flex gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => decideJoinRequest(tbl.id, req.id, "ACCEPTED")}
+                                  onClick={async () => {
+                                    const res = await decideJoinRequest(tbl.id, req.id, "ACCEPTED");
+                                    setFeedback(res.message);
+                                  }}
                                   className="px-3 py-1 rounded-full bg-orange-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                                 >
                                   <Check className="w-3 h-3" /> Accept
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => decideJoinRequest(tbl.id, req.id, "DECLINED")}
+                                  onClick={async () => {
+                                    const res = await decideJoinRequest(tbl.id, req.id, "DECLINED");
+                                    setFeedback(res.message);
+                                  }}
                                   className="px-3 py-1 rounded-full bg-slate-200 text-slate-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                                 >
                                   <X className="w-3 h-3" /> Decline
@@ -342,7 +393,10 @@ export default function AfterClassPage() {
                     <button
                       type="button"
                       disabled={tbl.status === "CANCELLED"}
-                      onClick={() => cancelMyTable(tbl.id)}
+                      onClick={async () => {
+                        const res = await cancelMyTable(tbl.id);
+                        setFeedback(res.message);
+                      }}
                       className="px-4 py-1.5 rounded-full bg-slate-100 hover:bg-orange-50 text-slate-700 hover:text-orange-700 text-xs font-bold cursor-pointer disabled:opacity-50"
                     >
                       {tbl.status === "CANCELLED" ? "Table Cancelled" : "Cancel Table"}
@@ -351,8 +405,8 @@ export default function AfterClassPage() {
                     <button
                       type="button"
                       disabled={tbl.status !== "OPEN" || alreadyRequested}
-                      onClick={() => {
-                        const res = requestJoinTable(
+                      onClick={async () => {
+                        const res = await requestJoinTable(
                           tbl.id,
                           customNoteById[tbl.id]?.trim() || "Free between lectures, let's split!"
                         );
@@ -360,16 +414,22 @@ export default function AfterClassPage() {
                       }}
                       className="px-5 py-2 rounded-full bg-orange-500 hover:bg-orange-600 disabled:opacity-45 text-white text-xs font-black cursor-pointer spring-transition"
                     >
-                      {alreadyRequested ? "Request Pending" : tbl.status === "OPEN" ? "Request Seat" : "Full"}
+                      {viewerStatus === "ACCEPTED"
+                        ? "Joined ✓"
+                        : alreadyRequested
+                        ? "Request Pending"
+                        : tbl.status === "OPEN"
+                        ? "Request Seat"
+                        : "Full"}
                     </button>
                   )}
 
                   {!tbl.is_mine && (
                     <button
                       type="button"
-                      onClick={() => {
-                        blockHost(tbl.host_name);
-                        setFeedback(`Blocked & hid tables from ${tbl.host_name}.`);
+                      onClick={async () => {
+                        await blockHost(tbl.host_name, tbl.host_user_id, tbl.id);
+                        setFeedback(`Blocked & reported ${tbl.host_name}. Future tables hidden server-side.`);
                       }}
                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-orange-600 cursor-pointer"
                     >

@@ -51,6 +51,8 @@ const ConfigSchema = z.object({
   INTELLIGENCE_CIRCUIT_BREAKER_RESET_MS: z.coerce.number().int().min(1000).default(30000),
   FOOD_PROVIDER_ADAPTER_URL: z.string().optional().default(''),
   FOOD_PROVIDER_TIMEOUT_MS: z.coerce.number().int().min(100).max(10000).default(1200),
+  SWIGGY_MCP_URL: z.string().optional().default(''),
+  SWIGGY_MCP_TOKEN: z.string().optional().default(''),
 });
 
 export type AppConfig = z.infer<typeof ConfigSchema>;
