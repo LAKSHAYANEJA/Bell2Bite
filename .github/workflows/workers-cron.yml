@@ -1,0 +1,37 @@
+name: BELL2BITE Workers Trigger (Zero GCP Scheduler Quota)
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+jobs:
+  trigger-workers:
+    name: Flush Outbox & Run CRAVEGRAPH Aggregation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Trigger Workers /jobs endpoints when configured
+        env:
+          WORKERS_URL: ${{ vars.WORKERS_URL }}
+          WORKERS_URL_SECRET: ${{ secrets.WORKERS_URL }}
+          WORKER_AUTH_TOKEN: ${{ secrets.WORKER_AUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          TARGET_URL="${WORKERS_URL:-$WORKERS_URL_SECRET}"
+          if [ -z "$TARGET_URL" ] || [ -z "$WORKER_AUTH_TOKEN" ]; then
+            echo "WORKERS_URL or WORKER_AUTH_TOKEN not configured yet; skipping cleanly."
+            exit 0
+          fi
+          TARGET_URL="${TARGET_URL%/}"
+          curl -fsS -X POST "${TARGET_URL}/jobs/publish-outbox" \
+            -H "Authorization: Bearer ${WORKER_AUTH_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d '{}'
+          echo ""
+          curl -fsS -X POST "${TARGET_URL}/jobs/aggregate-cravegraph" \
+            -H "Authorization: Bearer ${WORKER_AUTH_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d '{}'
+          echo ""

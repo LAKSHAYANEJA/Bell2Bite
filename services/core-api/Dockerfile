@@ -13,14 +13,23 @@ COPY services/core-api/ services/core-api/
 
 RUN npm --workspace=@bell2bite/contracts run build && npm --workspace=@bell2bite/core-api run build
 
+FROM node:22-alpine AS prod-deps
+WORKDIR /app
+
+COPY package.json package-lock.json* ./
+COPY packages/contracts/package.json packages/contracts/package.json
+COPY services/core-api/package.json services/core-api/package.json
+
+RUN npm install --omit=dev --workspace=@bell2bite/contracts --workspace=@bell2bite/core-api && npm cache clean --force
+
 FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 
 RUN addgroup -S bell2bite && adduser -S bell2bite -G bell2bite
 
-COPY --from=builder /app/package.json ./package.json
-COPY --from=builder /app/node_modules ./node_modules
+COPY --from=prod-deps /app/package.json ./package.json
+COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=builder /app/packages/contracts/package.json ./packages/contracts/package.json
 COPY --from=builder /app/packages/contracts/dist ./packages/contracts/dist
 COPY --from=builder /app/services/core-api/package.json ./services/core-api/package.json
