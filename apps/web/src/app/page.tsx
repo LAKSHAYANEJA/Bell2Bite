@@ -23,7 +23,7 @@ import {
   QuickPickAutoCarousel,
   WhyBell2BiteMascotStrip,
 } from "@/components/ShowcaseCarousels";
-import { deterministicRankFallback, useBell2Bite } from "@/lib/bell2bite-store";
+import { useBell2Bite } from "@/lib/bell2bite-store";
 
 const BUDGET_CHIPS = [
   { label: "All", value: undefined },
@@ -32,11 +32,15 @@ const BUDGET_CHIPS = [
   { label: "< ₹200", value: 200 },
 ];
 
-const CUISINE_CHIPS = ["All", "South Indian", "Bowls", "Wraps", "Salads", "Biryani"];
-const ORDER_STAGES = ["Order Confirmed", "Kitchen Cooking", "At Campus Gate", "Delivered"];
+const CUISINE_CHIPS = ["All", "South Indian", "North Indian", "Bowls", "Wraps", "Salads", "Biryani"];
+const ORDER_STAGES = ["Simulated Preview", "Prep Stage", "Pickup Window", "Completed (Demo)"];
 
 export default function Bell2BiteHomePage() {
   const {
+    coreSyncStatus,
+    syncNotice,
+    selectedDate,
+    providerMode,
     profile,
     timetable,
     mealWindows,
@@ -48,6 +52,7 @@ export default function Bell2BiteHomePage() {
     removeTimetableSlot,
     interpretAssistantQuery,
     rankCandidatesLive,
+    recordFoodEvent,
     tray,
     addToTray,
     updateTrayQty,
@@ -71,24 +76,12 @@ export default function Bell2BiteHomePage() {
   const [showTraySheet, setShowTraySheet] = useState(false);
   const [draftStars, setDraftStars] = useState<Record<string, number>>({});
 
-  const localFallbackRanked = useMemo(
-    () =>
-      deterministicRankFallback(
-        activeWindow,
-        profile,
-        {
-          maxBudgetInr,
-          cuisine: selectedCuisine === "All" ? undefined : selectedCuisine,
-          vegOnly,
-        },
-        candidates
-      ),
-    [activeWindow, profile, maxBudgetInr, selectedCuisine, vegOnly, candidates]
-  );
-
   const { data: rankResult } = useQuery({
     queryKey: [
       "recommendations-rank",
+      profile.id,
+      selectedDate,
+      coreSyncStatus,
       activeWindow.id,
       activeWindow.usable_minutes,
       profile.dietary,
@@ -96,6 +89,7 @@ export default function Bell2BiteHomePage() {
       maxBudgetInr ?? null,
       selectedCuisine,
       vegOnly,
+      candidates.length,
     ],
     queryFn: () =>
       rankCandidatesLive({
@@ -106,7 +100,7 @@ export default function Bell2BiteHomePage() {
   });
 
   const ranked = useMemo(() => {
-    const base = rankResult?.ranked ?? localFallbackRanked;
+    const base = rankResult?.ranked ?? candidates;
     const textTerm = searchQuery.trim().toLowerCase();
     return base.filter((c) => {
       if (selectedCuisine !== "All" && !c.cuisines.includes(selectedCuisine)) return false;
@@ -119,7 +113,7 @@ export default function Bell2BiteHomePage() {
       }
       return true;
     });
-  }, [rankResult, localFallbackRanked, maxBudgetInr, selectedCuisine, vegOnly, quickEtaMax, searchQuery]);
+  }, [rankResult, candidates, maxBudgetInr, selectedCuisine, vegOnly, quickEtaMax, searchQuery]);
 
   const handleSearchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,6 +122,10 @@ export default function Bell2BiteHomePage() {
       return;
     }
     const res = await interpretAssistantQuery(searchQuery);
+    void recordFoodEvent({
+      event_type: "filter_applied",
+      cuisine: res.filters.cuisine ?? (selectedCuisine === "All" ? "unspecified" : selectedCuisine),
+    });
     if (res.intent === "unsupported") {
       setSearchNotice(res.safe_message);
       return;
@@ -220,6 +218,12 @@ export default function Bell2BiteHomePage() {
           }}
         />
 
+        {syncNotice && (
+          <div className="bg-amber-50 border border-amber-300 text-amber-950 rounded-2xl px-4 py-2 text-xs font-semibold">
+            {syncNotice}
+          </div>
+        )}
+
         {searchNotice && (
           <div className="bg-amber-50 border border-amber-300/80 text-amber-950 rounded-2xl px-4 py-2.5 text-xs font-semibold flex items-center justify-between">
             <span>{searchNotice}</span>
@@ -230,13 +234,13 @@ export default function Bell2BiteHomePage() {
         )}
       </div>
 
-      {/* Live Order Bell Timeline & Verified Rating Gate */}
+      {/* Simulated Break Order Preview Timeline */}
       {activeOrder && (
         <section className="b2b-bell-stage rounded-3xl p-4 md:p-5 text-white shadow-lg space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-bold uppercase tracking-wider">
-                Live · {activeOrder.orderId}
+                Demo Simulator · {activeOrder.orderId}
               </span>
               <span className="text-xs font-bold text-yellow-300">{activeOrder.restaurantName}</span>
             </div>
@@ -411,9 +415,15 @@ export default function Bell2BiteHomePage() {
             </button>
           </div>
 
-          <div className="text-[11px] font-medium text-slate-400 flex items-center gap-1">
+          <div className="text-[11px] font-medium text-slate-400 flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
-            <span>{rankResult?.source === "fastapi" ? "FastAPI Ranked" : "Local Ranked"}</span>
+            <span>
+              {coreSyncStatus === "live"
+                ? `${rankResult?.source === "fastapi" ? "FastAPI Ranked" : "Core API Rules"} · ${
+                    providerMode === "live_mcp" ? "Swiggy MCP Live" : "DemoSwiggyAdapter"
+                  }`
+                : "Offline Fixtures"}
+            </span>
           </div>
         </div>
       </section>
@@ -702,7 +712,7 @@ export default function Bell2BiteHomePage() {
                 }}
                 className="flex-1 py-2.5 px-4 rounded-full bg-[#0b132b] hover:bg-orange-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer spring-transition"
               >
-                Track Live Order &rarr;
+                Simulate ETA Preview &rarr;
               </button>
               {tray[0].swiggyDeeplink && (
                 <a

@@ -4,14 +4,13 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, Clock, ExternalLink, Minus, Plus, ShieldCheck, AlertTriangle, Star } from "lucide-react";
 import { BreakFitMeter, CardVisualBanner } from "@/components/FoodVisuals";
-import { deterministicRankFallback, useBell2Bite } from "@/lib/bell2bite-store";
+import { useBell2Bite } from "@/lib/bell2bite-store";
 
 export default function FoodDetailPage() {
   const params = useParams<{ id: string }>();
-  const { candidates, activeWindow, profile, tray, addToTray, updateTrayQty, dishRatings } = useBell2Bite();
+  const { candidates, activeWindow, tray, addToTray, updateTrayQty, dishRatings, providerMode } = useBell2Bite();
 
-  const rankedList = deterministicRankFallback(activeWindow, profile, {}, candidates);
-  const item = rankedList.find((c) => c.id === params.id);
+  const item = candidates.find((c) => c.id === params.id);
 
   if (!item) {
     return (
@@ -188,7 +187,11 @@ export default function FoodDetailPage() {
             <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs text-slate-500 flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-blue-600" />
-                Source: <strong className="text-slate-900">{item.source_mode}</strong> (Checkout happens externally on Swiggy)
+                Source: <strong className="text-slate-900">{item.freshness_label}</strong> (
+                {providerMode === "live_mcp" && item.swiggy_deeplink
+                  ? "Checkout happens externally on Swiggy"
+                  : "Sample menu preview — no real order placed"}
+                )
               </div>
               {item.swiggy_deeplink && (
                 <a

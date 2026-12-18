@@ -17,12 +17,19 @@ import {
   Utensils,
   Wallet,
 } from "lucide-react";
-import type { DietaryPreference } from "@contracts/index";
+import type { DemoAccountKey, DietaryPreference } from "@contracts/index";
+import { ZONE_LABELS } from "@/lib/core-api";
 import { useBell2Bite } from "@/lib/bell2bite-store";
 
 const DIETS: DietaryPreference[] = ["ALL", "VEG", "VEGAN", "HIGH_PROTEIN", "JAIN"];
 const BUFFERS = [5, 10, 15, 20];
 const ALL_CUISINES = ["North Indian", "South Indian", "Bowls", "Wraps", "Salads", "Biryani"];
+const PERSONAS: Array<{ key: DemoAccountKey; label: string; sub: string }> = [
+  { key: "maya", label: "Maya K.", sub: "Student Host" },
+  { key: "arjun", label: "Arjun R.", sub: "Student Guest" },
+  { key: "rohan", label: "Rohan S.", sub: "Opt-Out Privacy" },
+  { key: "canteen_partner", label: "Dining Insights", sub: "Partner Viewer" },
+];
 
 function SwitchToggle({
   checked,
@@ -54,11 +61,20 @@ function SwitchToggle({
 }
 
 export default function PreferencesPage() {
-  const { profile, timetable, openTables, updateProfile, resetDemoState } = useBell2Bite();
+  const {
+    profile,
+    timetable,
+    openTables,
+    updateProfile,
+    resetDemoState,
+    activePersona,
+    switchDemoAccount,
+    coreSyncStatus,
+  } = useBell2Bite();
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [editingIdentity, setEditingIdentity] = useState(false);
   const [draftName, setDraftName] = useState(profile.display_name);
-  const [draftCampus, setDraftCampus] = useState(profile.campus);
+  const [draftZone, setDraftZone] = useState(profile.campus_zone_id ?? "north_quad");
 
   const notify = (msg: string) => {
     setSavedBanner(msg);
@@ -81,15 +97,16 @@ export default function PreferencesPage() {
     notify(exists ? `Removed ${cuisine}` : `Added ${cuisine} to favorites`);
   };
 
-  const handleSaveIdentity = (e: React.FormEvent) => {
+  const handleSaveIdentity = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draftName.trim()) return;
-    updateProfile({
+    await updateProfile({
       display_name: draftName.trim(),
-      campus: draftCampus.trim() || profile.campus,
+      campus_zone_id: draftZone,
+      campus: ZONE_LABELS[draftZone] ?? profile.campus,
     });
     setEditingIdentity(false);
-    notify("Student profile updated");
+    notify("Student profile saved to shared Core API");
   };
 
   const activeMyTables = openTables.filter((t) => t.is_mine && t.status !== "CANCELLED").length;
@@ -122,7 +139,7 @@ export default function PreferencesPage() {
               type="button"
               onClick={() => {
                 setDraftName(profile.display_name);
-                setDraftCampus(profile.campus);
+                setDraftZone(profile.campus_zone_id ?? "north_quad");
                 setEditingIdentity((v) => !v);
               }}
               className="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
@@ -144,12 +161,17 @@ export default function PreferencesPage() {
                 className="bg-black/30 border border-white/15 focus:border-orange-500 rounded-xl px-3 py-2 text-xs text-white outline-none"
               />
               <div className="flex gap-2">
-                <input
-                  value={draftCampus}
-                  onChange={(e) => setDraftCampus(e.target.value)}
-                  placeholder="Campus / Drop zone"
-                  className="flex-1 bg-black/30 border border-white/15 focus:border-orange-500 rounded-xl px-3 py-2 text-xs text-white outline-none"
-                />
+                <select
+                  value={draftZone}
+                  onChange={(e) => setDraftZone(e.target.value)}
+                  className="flex-1 bg-black/50 border border-white/15 focus:border-orange-500 rounded-xl px-3 py-2 text-xs text-white outline-none"
+                >
+                  {Object.entries(ZONE_LABELS).map(([id, label]) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="submit"
                   className="px-4 py-2 rounded-full bg-orange-500 text-white text-xs font-black cursor-pointer"
@@ -177,6 +199,50 @@ export default function PreferencesPage() {
           {savedBanner}
         </div>
       )}
+
+      <section className="bezel-outer">
+        <div className="bezel-inner p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-black uppercase tracking-wider text-slate-500">
+              Switch Demo Account (Shared with Android APK)
+            </h2>
+            <span
+              className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                coreSyncStatus === "live"
+                  ? "bg-emerald-100 text-emerald-800"
+                  : "bg-amber-100 text-amber-900"
+              }`}
+            >
+              {coreSyncStatus === "live" ? "Live Core API" : coreSyncStatus}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {PERSONAS.map((p) => {
+              const active = activePersona === p.key;
+              return (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={async () => {
+                    await switchDemoAccount(p.key);
+                    notify(`Switched session to ${p.label} via Core API`);
+                  }}
+                  className={`p-2.5 rounded-2xl border text-left cursor-pointer spring-transition ${
+                    active
+                      ? "bg-[#0b132b] text-white border-[#0b132b]"
+                      : "bg-[#fdfbf7] text-slate-800 border-slate-200 hover:border-orange-400"
+                  }`}
+                >
+                  <div className="text-xs font-black">{p.label}</div>
+                  <div className={`text-[10px] ${active ? "text-yellow-300" : "text-slate-500"}`}>
+                    {p.sub}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
 
       <section className="grid grid-cols-3 gap-3">
         <Link href="/" className="bezel-outer">
@@ -354,8 +420,25 @@ export default function PreferencesPage() {
               label="CRAVEGRAPH Demand Insights"
               checked={profile.consents.cravegraph_analytics_opt_in}
               onChange={(next) => {
-                updateProfile({ consents: { ...profile.consents, cravegraph_analytics_opt_in: next } });
+                void updateProfile({ consents: { ...profile.consents, cravegraph_analytics_opt_in: next } });
                 notify(`CRAVEGRAPH insights turned ${next ? "ON" : "OFF"}`);
+              }}
+            />
+          </div>
+
+          <div className="p-5 flex items-center justify-between gap-4">
+            <div>
+              <div className="text-sm font-extrabold text-slate-900">AI Assist Search Filter Parser</div>
+              <div className="text-xs text-slate-500 mt-0.5">
+                Allow FastAPI natural-language filter parsing (`POST /v1/assistant/interpret`); never modifies timetables or orders.
+              </div>
+            </div>
+            <SwitchToggle
+              label="AI Assist Search Filter Parser"
+              checked={Boolean(profile.consents.ai_assist_consent)}
+              onChange={(next) => {
+                void updateProfile({ consents: { ...profile.consents, ai_assist_consent: next } });
+                notify(`AI Assist consent turned ${next ? "ON" : "OFF"}`);
               }}
             />
           </div>
@@ -376,8 +459,8 @@ export default function PreferencesPage() {
               <RotateCcw className="w-4 h-4" />
             </div>
             <div>
-              <div className="text-sm font-extrabold text-slate-900">Reset Demo Data</div>
-              <div className="text-xs text-slate-500">Restore default Tuesday timetable, Open Tables &amp; preferences</div>
+              <div className="text-sm font-extrabold text-slate-900">Reload Default Persona (Maya K.)</div>
+              <div className="text-xs text-slate-500">Re-authenticate as Maya K. and refresh live state from Core API</div>
             </div>
           </div>
           <ChevronRight className="w-4 h-4 text-slate-400" />

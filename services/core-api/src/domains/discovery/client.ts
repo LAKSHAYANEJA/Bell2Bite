@@ -1,6 +1,9 @@
 import {
+  AssistantInterpretResponseSchema,
   RankRecommendationsResponseSchema,
-  RestaurantCandidateSchema,
+  type AssistantIntent,
+  type AssistantInterpretRequest,
+  type AssistantInterpretResponse,
   type BudgetBand,
   type CampusZone,
   type DiscoveryRestaurantItem,
@@ -11,72 +14,14 @@ import {
   type ReasonCode,
   type RestaurantCandidate,
 } from '@bell2bite/contracts';
-import { z } from 'zod';
+import {
+  createSwiggyFoodProviderClient,
+  DEMO_CAMPUS_CANDIDATES,
+} from '@bell2bite/swiggy-mcp';
 import type { AppConfig } from '../../config.js';
 import type { TelemetryRegistry } from '../../telemetry.js';
 
-const DEMO_FALLBACK_CATALOG: RestaurantCandidate[] = [
-  {
-    candidate_id: 'rest_123',
-    name: 'Udupi Campus Express',
-    cuisines: ['south_indian'],
-    dietary_tags: ['veg'],
-    estimated_price_minor: 9000,
-    currency: 'INR',
-    budget_band: 'under_100',
-    estimated_total_minutes: 22,
-    area_id: 'south_gate',
-    is_available: true,
-    freshness: 'demo_fixture',
-    provider_updated_at: '2026-12-15T07:00:00Z',
-    provider_url: null,
-  },
-  {
-    candidate_id: 'rest_456',
-    name: 'Quad Bowl Bar',
-    cuisines: ['bowls', 'healthy'],
-    dietary_tags: ['veg', 'vegan'],
-    estimated_price_minor: 16000,
-    currency: 'INR',
-    budget_band: '100_200',
-    estimated_total_minutes: 28,
-    area_id: 'north_quad',
-    is_available: true,
-    freshness: 'demo_fixture',
-    provider_updated_at: '2026-12-15T07:00:00Z',
-    provider_url: null,
-  },
-  {
-    candidate_id: 'rest_789',
-    name: 'Central Thali Counter',
-    cuisines: ['north_indian'],
-    dietary_tags: ['veg', 'eggetarian'],
-    estimated_price_minor: 14000,
-    currency: 'INR',
-    budget_band: '100_200',
-    estimated_total_minutes: 18,
-    area_id: 'central_canteen',
-    is_available: true,
-    freshness: 'demo_fixture',
-    provider_updated_at: '2026-12-15T07:00:00Z',
-    provider_url: null,
-  },
-  {
-    candidate_id: 'rest_999',
-    name: 'Slow Stone Pizzeria (Outside Short Window)',
-    cuisines: ['pizza'],
-    dietary_tags: ['veg'],
-    estimated_price_minor: 36000,
-    currency: 'INR',
-    budget_band: '350_plus',
-    estimated_total_minutes: 45,
-    area_id: 'hostel_zone',
-    is_available: true,
-    freshness: 'demo_fixture',
-    provider_updated_at: '2026-12-15T07:00:00Z',
-    provider_url: null,
-  },
-];
+export const DEMO_FALLBACK_CATALOG: RestaurantCandidate[] = DEMO_CAMPUS_CANDIDATES;
 
 export interface BoundedDownstreamClient {
   fetchCandidates(filters: {
@@ -100,6 +45,9 @@ export interface BoundedDownstreamClient {
     candidates: RestaurantCandidate[];
     providerMode: 'live_mcp' | 'demo_adapter' | 'unavailable';
   }): Promise<RankRecommendationsResponse>;
+  interpretWithIntelligence(
+    request: AssistantInterpretRequest
+  ): Promise<AssistantInterpretResponse>;
 }
 
 const BUDGET_ORDER: Record<BudgetBand, number> = {
@@ -108,6 +56,9 @@ const BUDGET_ORDER: Record<BudgetBand, number> = {
   '200_350': 3,
   '350_plus': 4,
 };
+
+const DISALLOWED_ASSISTANT_PATTERNS =
+  /\b(order now|place order|pay|checkout|upi|card|wallet|refund|book table|approve request|delete timetable)\b/i;
 
 export function deterministicFallbackRank(params: {
   mealWindow: MealWindow;
@@ -196,6 +147,140 @@ export function deterministicFallbackRank(params: {
   };
 }
 
+function pickAllowedIntent(
+  desired: AssistantIntent[],
+  allowed: AssistantIntent[]
+): AssistantIntent {
+  for (const candidate of desired) {
+    if (allowed.includes(candidate)) return candidate;
+  }
+  if (allowed.includes('clarify_time_window')) return 'clarify_time_window';
+  return allowed[0];
+}
+
+export function deterministicFallbackInterpret(
+  request: AssistantInterpretRequest
+): AssistantInterpretResponse {
+  const q = request.user_text.trim();
+  if (DISALLOWED_ASSISTANT_PATTERNS.test(q)) {
+    return {
+      intent: pickAllowedIntent(['unsupported'], request.allowed_intents),
+      structured_filters: { cuisines: [], dietary_tags: [] },
+      clarification_needed: false,
+      safe_response:
+        'Assistant only sets discovery filters — it cannot place orders, pay, approve Open Tables, or edit your timetable.',
+    };
+  }
+
+  const lower = q.toLowerCase();
+  const budgetMatch = q.match(/(?:under|below|max|less than|<=|₹|rs\.?)\s*(\d{2,4})/i);
+  const inrVal = budgetMatch ? Number(budgetMatch[1]) : null;
+  const maxBudgetMinor = inrVal && inrVal > 0 ? inrVal * 100 : null;
+  const budgetBand: BudgetBand | null =
+    inrVal == null
+      ? null
+      : inrVal <= 100
+        ? 'under_100'
+        : inrVal <= 200
+          ? '100_200'
+          : inrVal <= 350
+            ? '200_350'
+            : '350_plus';
+
+  const cuisinePairs: Array<[string, string]> = [
+    ['south indian', 'south_indian'],
+    ['dosa', 'south_indian'],
+    ['idli', 'south_indian'],
+    ['north indian', 'north_indian'],
+    ['thali', 'north_indian'],
+    ['bowl', 'bowls'],
+    ['healthy', 'healthy'],
+    ['salad', 'salads'],
+    ['wrap', 'wraps'],
+    ['roll', 'wraps'],
+    ['biryani', 'biryani'],
+    ['pizza', 'pizza'],
+  ];
+  const cuisines: string[] = [];
+  for (const [kw, slug] of cuisinePairs) {
+    if (lower.includes(kw) && !cuisines.includes(slug)) {
+      cuisines.push(slug);
+    }
+  }
+
+  const dietaryPairs: Array<[string, string]> = [
+    ['vegan', 'vegan'],
+    ['jain', 'jain'],
+    ['eggetarian', 'eggetarian'],
+    ['high protein', 'high_protein'],
+    ['protein', 'high_protein'],
+    ['vegetarian', 'veg'],
+    ['veg', 'veg'],
+  ];
+  const dietaryTags: string[] = [];
+  for (const [kw, tag] of dietaryPairs) {
+    if (new RegExp(`\\b${kw}\\b`, 'i').test(lower) && !dietaryTags.includes(tag)) {
+      dietaryTags.push(tag);
+    }
+  }
+
+  const zonePairs: Array<[string, CampusZone]> = [
+    ['south gate', 'south_gate'],
+    ['north quad', 'north_quad'],
+    ['central canteen', 'central_canteen'],
+    ['canteen', 'central_canteen'],
+    ['engineering', 'engineering_block'],
+    ['hostel', 'hostel_zone'],
+    ['library', 'library_plaza'],
+  ];
+  let areaId: CampusZone | null = null;
+  for (const [kw, zone] of zonePairs) {
+    if (lower.includes(kw)) {
+      areaId = zone;
+      break;
+    }
+  }
+
+  const hasSignal =
+    budgetBand !== null ||
+    maxBudgetMinor !== null ||
+    cuisines.length > 0 ||
+    dietaryTags.length > 0 ||
+    areaId !== null;
+
+  if (!hasSignal) {
+    return {
+      intent: pickAllowedIntent(
+        ['clarify_time_window', 'filter_cuisine'],
+        request.allowed_intents
+      ),
+      structured_filters: { cuisines: [], dietary_tags: [] },
+      clarification_needed: true,
+      safe_response:
+        "Try specifying a budget, cuisine, or diet (for example: 'veg south indian under ₹100').",
+    };
+  }
+
+  const desired: AssistantIntent[] = [];
+  if (budgetBand !== null || maxBudgetMinor !== null) desired.push('filter_budget');
+  if (dietaryTags.length > 0) desired.push('filter_dietary');
+  if (cuisines.length > 0) desired.push('filter_cuisine');
+  desired.push('clarify_time_window');
+
+  return {
+    intent: pickAllowedIntent(desired, request.allowed_intents),
+    structured_filters: {
+      budget_band: budgetBand,
+      max_budget_minor: maxBudgetMinor,
+      cuisines,
+      dietary_tags: dietaryTags,
+      area_id: areaId,
+    },
+    clarification_needed: false,
+    safe_response: 'Applied safe discovery filters (deterministic fallback).',
+  };
+}
+
 export function createDownstreamClient(
   config: AppConfig,
   telemetry: TelemetryRegistry
@@ -203,65 +288,42 @@ export function createDownstreamClient(
   let consecutiveFailures = 0;
   let circuitOpenUntilMs = 0;
 
+  const adapterUrl =
+    config.FOOD_PROVIDER_ADAPTER_URL.trim() || config.SWIGGY_MCP_URL.trim();
+  const providerClient = createSwiggyFoodProviderClient({
+    adapterUrl,
+    authToken: config.SWIGGY_MCP_TOKEN,
+    timeoutMs: config.FOOD_PROVIDER_TIMEOUT_MS,
+  });
+
   return {
     async fetchCandidates(filters) {
       const startHr = process.hrtime.bigint();
-      if (!config.FOOD_PROVIDER_ADAPTER_URL) {
-        const elapsedMs = Number(process.hrtime.bigint() - startHr) / 1_000_000;
+      const result = await providerClient.searchNormalized(filters);
+      const elapsedMs = Number(process.hrtime.bigint() - startHr) / 1_000_000;
+
+      if (!adapterUrl) {
         telemetry.providerCallDurationMs.observe(
           { mode: 'demo_adapter', outcome: 'demo_fallback' },
           elapsedMs
         );
-        return {
-          candidates: DEMO_FALLBACK_CATALOG.filter((c) => {
-            if (filters.cuisine && !c.cuisines.includes(filters.cuisine)) return false;
-            return true;
-          }),
-          provider_mode: 'demo_adapter',
-          freshness: 'demo_fixture',
-        };
-      }
-
-      try {
-        const url = new URL('/v1/provider/restaurants', config.FOOD_PROVIDER_ADAPTER_URL);
-        if (filters.area_id) url.searchParams.set('area_id', filters.area_id);
-        if (filters.cuisine) url.searchParams.set('cuisine', filters.cuisine);
-
-        const res = await fetch(url, {
-          signal: AbortSignal.timeout(config.FOOD_PROVIDER_TIMEOUT_MS),
-        });
-        const elapsedMs = Number(process.hrtime.bigint() - startHr) / 1_000_000;
-        if (!res.ok) {
-          telemetry.providerCallDurationMs.observe(
-            { mode: 'live_mcp', outcome: 'error' },
-            elapsedMs
-          );
-          throw new Error(`Provider HTTP ${res.status}`);
-        }
-        const json = await res.json();
-        const parsed = z.array(RestaurantCandidateSchema).parse(json.items ?? json);
-        const mode = (json.provider_mode as 'live_mcp' | 'demo_adapter') ?? 'live_mcp';
-        const freshness = (json.freshness as ProviderFreshness) ?? 'provider_live';
-        telemetry.providerCallDurationMs.observe(
-          { mode, outcome: 'success' },
-          elapsedMs
-        );
-        return { candidates: parsed, provider_mode: mode, freshness };
-      } catch {
-        const elapsedMs = Number(process.hrtime.bigint() - startHr) / 1_000_000;
+      } else if (result.provider_mode === 'unavailable') {
         telemetry.providerCallDurationMs.observe(
           { mode: 'unavailable', outcome: 'fallback' },
           elapsedMs
         );
-        return {
-          candidates: DEMO_FALLBACK_CATALOG.map((c) => ({
-            ...c,
-            freshness: 'provider_unavailable',
-          })),
-          provider_mode: 'unavailable',
-          freshness: 'provider_unavailable',
-        };
+      } else {
+        telemetry.providerCallDurationMs.observe(
+          { mode: result.provider_mode, outcome: 'success' },
+          elapsedMs
+        );
       }
+
+      return {
+        candidates: result.candidates,
+        provider_mode: result.provider_mode,
+        freshness: result.freshness,
+      };
     },
 
     async rankWithIntelligence(params) {
@@ -317,6 +379,54 @@ export function createDownstreamClient(
           elapsedMs
         );
         return deterministicFallbackRank(params);
+      }
+    },
+
+    async interpretWithIntelligence(request) {
+      const now = Date.now();
+      const startHr = process.hrtime.bigint();
+
+      if (now < circuitOpenUntilMs) {
+        const elapsedMs = Number(process.hrtime.bigint() - startHr) / 1_000_000;
+        telemetry.intelligenceCallDurationMs.observe(
+          { outcome: 'circuit_open' },
+          elapsedMs
+        );
+        return deterministicFallbackInterpret(request);
+      }
+
+      try {
+        const res = await fetch(
+          `${config.INTELLIGENCE_BASE_URL.replace(/\/$/, '')}/v1/assistant/interpret`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(request),
+            signal: AbortSignal.timeout(config.INTELLIGENCE_TIMEOUT_MS),
+          }
+        );
+
+        const elapsedMs = Number(process.hrtime.bigint() - startHr) / 1_000_000;
+        if (!res.ok) {
+          throw new Error(`Intelligence HTTP ${res.status}`);
+        }
+        const json = await res.json();
+        const parsed = AssistantInterpretResponseSchema.parse(json);
+        consecutiveFailures = 0;
+        telemetry.intelligenceCallDurationMs.observe({ outcome: 'success' }, elapsedMs);
+        return parsed;
+      } catch (err) {
+        const elapsedMs = Number(process.hrtime.bigint() - startHr) / 1_000_000;
+        consecutiveFailures += 1;
+        if (consecutiveFailures >= config.INTELLIGENCE_CIRCUIT_BREAKER_THRESHOLD) {
+          circuitOpenUntilMs = Date.now() + config.INTELLIGENCE_CIRCUIT_BREAKER_RESET_MS;
+        }
+        const isTimeout = err instanceof Error && err.name === 'TimeoutError';
+        telemetry.intelligenceCallDurationMs.observe(
+          { outcome: isTimeout ? 'timeout' : 'fallback' },
+          elapsedMs
+        );
+        return deterministicFallbackInterpret(request);
       }
     },
   };

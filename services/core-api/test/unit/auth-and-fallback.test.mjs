@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { loadConfig } from '../../dist/config.js';
 import { resolvePgSslOption } from '../../dist/db.js';
 import { signJwt, verifyJwt } from '../../dist/auth.js';
-import { deterministicFallbackRank } from '../../dist/domains/discovery/client.js';
+import { deterministicFallbackInterpret, deterministicFallbackRank } from '../../dist/domains/discovery/client.js';
 
 describe('Auth JWT & Bounded Discovery Fallback', () => {
   const config = loadConfig({
@@ -111,5 +111,26 @@ describe('Auth JWT & Bounded Discovery Fallback', () => {
     );
     assert.equal(resolvePgSslOption('postgresql://u:p@localhost:5432/bell2bite', 'disable'), false);
     assert.equal(resolvePgSslOption('postgresql://u:p@localhost:5432/bell2bite', 'auto'), undefined);
+  });
+
+  it('safely extracts discovery filters and rejects transaction prompts in assistant fallback', () => {
+    const blocked = deterministicFallbackInterpret({
+      user_text: 'place order now and pay with upi',
+      allowed_context: { available_minutes: 35, campus_zone: 'south_gate' },
+      allowed_intents: ['filter_cuisine', 'filter_budget', 'filter_dietary', 'clarify_time_window', 'unsupported'],
+    });
+    assert.equal(blocked.intent, 'unsupported');
+
+    const ok = deterministicFallbackInterpret({
+      user_text: 'veg dosa under 100 near south gate',
+      allowed_context: { available_minutes: 35, campus_zone: 'north_quad' },
+      allowed_intents: ['filter_cuisine', 'filter_budget', 'filter_dietary', 'clarify_time_window', 'unsupported'],
+    });
+    assert.equal(ok.intent, 'filter_budget');
+    assert.equal(ok.structured_filters.budget_band, 'under_100');
+    assert.equal(ok.structured_filters.max_budget_minor, 10000);
+    assert.deepEqual(ok.structured_filters.cuisines, ['south_indian']);
+    assert.deepEqual(ok.structured_filters.dietary_tags, ['veg']);
+    assert.equal(ok.structured_filters.area_id, 'south_gate');
   });
 });

@@ -1,5 +1,6 @@
-# `integrations/swiggy-mcp` — Person 2 Ownership
+# `@bell2bite/swiggy-mcp` — Provider Adapter Boundary
 
-Reserved for **Person 2** to house the official Swiggy MCP adapter and clearly labelled `DemoSwiggyAdapter`.
+Houses the server-side Swiggy MCP HTTP bridge (`HttpSwiggyMcpAdapter`) and clearly labelled `DemoSwiggyAdapter`, normalized directly to canonical `@bell2bite/contracts` schemas.
 
-Core API integrates strictly through the `FoodDiscoveryAdapter` boundary contract defined in [`packages/contracts`](../../packages/contracts) and [`docs/api-contracts.md`](../../docs/api-contracts.md).
+- Set `FOOD_PROVIDER_ADAPTER_URL` (or `SWIGGY_MCP_URL`) + optional `SWIGGY_MCP_TOKEN` in Core API to enable live `live_mcp` restaurant search.
+- When unset or unreachable, Core API serves explicitly labelled `demo_adapter` / `demo_fixture` or `provider_unavailable` responses and never claims unverified live orders or prices.

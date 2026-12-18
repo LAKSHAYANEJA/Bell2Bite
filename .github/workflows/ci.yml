@@ -199,3 +199,48 @@ jobs:
       - name: Cleanup Compose stack
         if: always()
         run: docker compose --profile monitoring down -v
+
+  intelligence-verify:
+    name: FastAPI Intelligence Service Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Intelligence dependencies & run pytest + unit parity
+        run: |
+          python -m venv services/intelligence/.venv
+          services/intelligence/.venv/bin/pip install --upgrade pip
+          services/intelligence/.venv/bin/pip install -r services/intelligence/requirements.txt
+          services/intelligence/.venv/bin/python -m unittest discover -s services/intelligence/tests -p "test_logic_unit.py" -v
+          PYTHONPATH=services/intelligence:packages/contracts/python services/intelligence/.venv/bin/pytest services/intelligence/tests/test_intelligence.py -v
+
+  web-verify:
+    name: Next.js Web Typecheck & Production Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Web dependencies, typecheck & build
+        working-directory: apps/web
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build

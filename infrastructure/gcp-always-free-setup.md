@@ -1,6 +1,6 @@
 # GCP Always-Free Deployment Guide (`$0/month` Target)
 
-This guide deploys **Core API** (`services/core-api`), **Workers** (`services/workers`), **Cloud Pub/Sub**, and **Cloud Scheduler** directly from **GitHub Actions** — no local Docker Desktop, no local `gcloud` CLI, and zero extra disk usage on `F:`.
+This guide deploys **Core API** (`services/core-api`), **Workers** (`services/workers`), **FastAPI Intelligence** (`services/intelligence`), **Next.js Web** (`apps/web`), **Cloud Pub/Sub**, and **Cloud Scheduler** directly from **GitHub Actions** — no local Docker Desktop, no local `gcloud` CLI, and zero extra disk usage on `F:`.
 
 ---
 
@@ -10,7 +10,7 @@ This guide deploys **Core API** (`services/core-api`), **Workers** (`services/wo
 
 | Component | GCP Service / Host | Always-Free Limit (Billing Account) | How This Repo Protects Zero-Credit Usage |
 | :--- | :--- | :--- | :--- |
-| **Core API + Workers** | **Cloud Run** | `2M` req, `180k` vCPU-sec, `360k` GiB-sec/mo, `1 GiB` NA egress | Workflow locks to Tier-1 regions (`us-central1` default), `--min-instances=0`, `256Mi` RAM, `--no-cpu-boost`. |
+| **Core API + Workers + Intelligence + Web** | **Cloud Run** | `2M` req, `180k` vCPU-sec, `360k` GiB-sec/mo, `1 GiB` NA egress | Workflow locks to Tier-1 regions (`us-central1` default), `--min-instances=0`, `256Mi`/`512Mi` RAM, `--no-cpu-boost`. |
 | **Async Events** | **Cloud Pub/Sub** | `10 GiB/month` throughput | Push subscription delivers to `bell2bite-workers` `/pubsub/push` with DLQ `bell2bite-domain-events-dlq`. |
 | **Scheduled Flush & Aggregation** | **GitHub Actions Cron** *(or optional Cloud Scheduler)* | `3` Cloud Scheduler jobs/mo | Default `enable_gcp_scheduler: false` uses [workers-cron.yml](../.github/workflows/workers-cron.yml) (`0` GCP Scheduler jobs!). |
 | **Container Registry** | **Artifact Registry** | `0.5 GB/month` storage | Slim `--omit=dev` Alpine images + pruning keeping only newest `1` digest per service. Check if existing projects already use `> 0.35 GB`. |
@@ -121,6 +121,7 @@ In GitHub repo **Settings → Secrets and variables → Actions → Repository s
    - `enable_gcp_scheduler`: `false` (keeps `0` GCP Cloud Scheduler jobs used; leave `false` to use free GitHub cron instead)
    - `run_migrations`: `true`
    - `seed_demo`: `true` (first staging run only, to populate `maya`/`arjun`/`rohan` demo accounts)
-3. Copy the **`Core API HTTPS URL`** and **`Workers Service URL`** printed in the workflow Summary.
-4. Save **`Core API HTTPS URL`** as GitHub variable/secret **`EXPO_PUBLIC_CORE_API_URL`** (and optionally **`Workers Service URL`** as **`WORKERS_URL`** so [workers-cron.yml](../.github/workflows/workers-cron.yml) flushes outbox/aggregation automatically without using GCP Cloud Scheduler quota).
-5. Run **BELL2BITE EAS Cloud Build** (`android`, `preview`) to download your APK pointing to your live GCP Cloud Run backend!
+3. Copy the **`Web App HTTPS URL`**, **`Core API HTTPS URL`**, **`FastAPI Intelligence HTTPS URL`**, and **`Workers Service URL`** printed in the workflow Summary.
+4. *(Optional Live Swiggy MCP)* Add GitHub variable `SWIGGY_MCP_URL` (or `FOOD_PROVIDER_ADAPTER_URL`) and secret `SWIGGY_MCP_TOKEN` to switch from `DemoSwiggyAdapter` to live MCP HTTP discovery cleanly.
+5. Save **`Core API HTTPS URL`** as GitHub variable/secret **`EXPO_PUBLIC_CORE_API_URL`** (and **`Workers Service URL`** as **`WORKERS_URL`** so [workers-cron.yml](../.github/workflows/workers-cron.yml) flushes outbox/aggregation automatically without using GCP Cloud Scheduler quota).
+6. Run **BELL2BITE EAS Cloud Build** (`android`, `preview`) to download your APK pointing to your live GCP Cloud Run backend!

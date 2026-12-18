@@ -1,10 +1,14 @@
-# `apps/web` — Person 2 Ownership
+# `@bell2bite/web` — Next.js Campus Web Client
 
-This directory is owned by **Person 2 (Experience, AI & Swiggy Integration)** for the Next.js + React + TypeScript + Tailwind + TanStack Query + Zod web application (`http://localhost:3000`).
+Next.js 15 + React 19 + Tailwind v4 web application integrated directly with `services/core-api` (shared PostgreSQL database, timetables, Open Tables, CRAVEGRAPH insights, and AI-assist discovery).
 
-Person 1 has intentionally left this directory unimplemented per blueprint boundary rules ("No direct edits to another person's owned module without coordination").
-
-## To Build Against Person 1 Contracts Now
-1. Inspect shared TypeScript/Zod schemas in [`packages/contracts`](../../packages/contracts) and [`docs/api-contracts.md`](../../docs/api-contracts.md).
-2. Run the mock Core API server (`npm run mock:api` on port `4010`) or start the live Fastify Core API (`npm run dev:core-api` on port `4000`).
-3. Do not duplicate business-critical meal-window calculations, Open Table capacity rules, or analytics cohort rules in frontend state.
+## Configuration & Runtime
+- Set `CORE_API_URL` / `NEXT_PUBLIC_CORE_API_URL` to your `services/core-api` HTTPS endpoint (e.g. `http://localhost:4000` locally or the Cloud Run `bell2bite-core-api` URL in staging).
+- `/api/config` exposes public runtime configuration (`coreApiUrl`, `allowDemoAuth`) with zero server secrets bundled client-side.
+- Build standalone container (`output: 'standalone'`) via `apps/web/Dockerfile`, or run locally with:
+  ```bash
+  cd apps/web
+  npm ci
+  npm run typecheck
+  npm run dev
+  ```

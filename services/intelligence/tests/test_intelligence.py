@@ -1,8 +1,12 @@
+import json
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 from app.main import app
 
 client = TestClient(app)
+REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_health() -> None:
@@ -10,75 +14,95 @@ def test_health() -> None:
     assert res.status_code == 200
     body = res.json()
     assert body["status"] == "ok"
-    assert body["service"] == "bell2bite-intelligence"
+    assert body["service"] == "intelligence"
 
 
-def test_rank_filters_slow_and_unavailable_lower() -> None:
-    payload = {
-        "meal_window": {"usable_minutes": 30, "safety_buffer_minutes": 10},
-        "preferences": {"dietary": "VEG", "budget_band_inr": 150, "favorite_cuisines": ["South Indian"]},
-        "filters": {},
-        "candidates": [
+def test_rank_matches_canonical_fixture_contract() -> None:
+    fixture = json.loads(
+        (REPO_ROOT / "fixtures" / "recommendations-rank-request.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    fixture["candidates"].extend(
+        [
             {
-                "id": "fast_dosa",
-                "restaurant_name": "Madras Express",
-                "area_zone": "Campus",
-                "cuisines": ["South Indian"],
-                "is_veg_friendly": True,
-                "rating": 4.6,
-                "prep_minutes": 7,
-                "delivery_minutes": 9,
-                "distance_km": 0.3,
-                "price_for_one_inr": 99,
+                "candidate_id": "slow_biryani",
+                "name": "Slow Biryani",
+                "cuisines": ["biryani"],
+                "dietary_tags": [],
+                "estimated_price_minor": 24000,
+                "currency": "INR",
+                "budget_band": "200_350",
+                "estimated_total_minutes": 50,
+                "area_id": "hostel_zone",
                 "is_available": True,
+                "freshness": "demo_fixture",
+                "provider_updated_at": "2026-12-15T07:09:00Z",
+                "provider_url": None,
             },
             {
-                "id": "slow_biryani",
-                "restaurant_name": "Slow Biryani",
-                "area_zone": "Highway",
-                "cuisines": ["Biryani"],
-                "is_veg_friendly": False,
-                "rating": 4.2,
-                "prep_minutes": 25,
-                "delivery_minutes": 25,
-                "distance_km": 3.5,
-                "price_for_one_inr": 240,
-                "is_available": True,
-            },
-            {
-                "id": "paused_salad",
-                "restaurant_name": "Paused Salad",
-                "area_zone": "Park",
-                "cuisines": ["Salads"],
-                "is_veg_friendly": True,
-                "rating": 4.7,
-                "prep_minutes": 8,
-                "delivery_minutes": 10,
-                "distance_km": 1.0,
-                "price_for_one_inr": 140,
+                "candidate_id": "paused_salad",
+                "name": "Paused Salad",
+                "cuisines": ["salads"],
+                "dietary_tags": ["veg"],
+                "estimated_price_minor": 14000,
+                "currency": "INR",
+                "budget_band": "100_200",
+                "estimated_total_minutes": 18,
+                "area_id": "north_quad",
                 "is_available": False,
+                "freshness": "demo_fixture",
+                "provider_updated_at": "2026-12-15T07:09:00Z",
+                "provider_url": None,
             },
-        ],
-    }
-    res = client.post("/v1/recommendations/rank", json=payload)
+        ]
+    )
+
+    res = client.post("/v1/recommendations/rank", json=fixture)
     assert res.status_code == 200
-    ranked = res.json()["ranked_candidates"]
-    assert ranked[0]["id"] == "fast_dosa"
-    assert ranked[0]["fits_window"] is True
-    assert "FITS_WINDOW" in ranked[0]["reason_codes"]
-    assert ranked[-1]["id"] == "paused_salad"
+    body = res.json()
+    assert body["fallback_used"] is False
+    ranked = body["ranked_candidates"]
+    assert ranked[0]["candidate_id"] == "rest_123"
+    assert ranked[0]["score_band"] == "high"
+    assert "fits_time_window" in ranked[0]["reason_codes"]
+    assert ranked[-1]["candidate_id"] == "paused_salad"
+    assert ranked[-1]["score_band"] == "low"
 
 
-def test_assistant_rejects_transactions_and_parses_filters() -> None:
-    blocked = client.post("/v1/assistant/interpret", json={"query_text": "order now and pay with UPI"})
+def test_assistant_rejects_transactions_and_parses_canonical_filters() -> None:
+    allowed = [
+        "filter_cuisine",
+        "filter_budget",
+        "filter_dietary",
+        "clarify_time_window",
+        "unsupported",
+    ]
+    blocked = client.post(
+        "/v1/assistant/interpret",
+        json={
+            "user_text": "order now and pay with UPI",
+            "allowed_context": {"available_minutes": 35, "campus_zone": "south_gate"},
+            "allowed_intents": allowed,
+        },
+    )
     assert blocked.status_code == 200
     assert blocked.json()["intent"] == "unsupported"
 
-    valid = client.post("/v1/assistant/interpret", json={"query_text": "veg dosa under 120 in 20 min"})
+    valid = client.post(
+        "/v1/assistant/interpret",
+        json={
+            "user_text": "veg south indian dosa under 120 near south gate",
+            "allowed_context": {"available_minutes": 35, "campus_zone": "south_gate"},
+            "allowed_intents": allowed,
+        },
+    )
     assert valid.status_code == 200
     data = valid.json()
-    assert data["intent"] == "find_quick_bite"
-    assert data["filters"]["max_budget_inr"] == 120
-    assert data["filters"]["max_eta_minutes"] == 20
-    assert data["filters"]["veg_only"] is True
-    assert data["filters"]["cuisine"] == "South Indian"
+    assert data["intent"] == "filter_budget"
+    assert data["clarification_needed"] is False
+    assert data["structured_filters"]["max_budget_minor"] == 12000
+    assert data["structured_filters"]["budget_band"] == "100_200"
+    assert "south_indian" in data["structured_filters"]["cuisines"]
+    assert "veg" in data["structured_filters"]["dietary_tags"]
+    assert data["structured_filters"]["area_id"] == "south_gate"

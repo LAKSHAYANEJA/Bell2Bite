@@ -9,6 +9,7 @@
     "packages/domain",
     "packages/api-client",
     "packages/mobile-ui",
+    "integrations/swiggy-mcp",
     "services/core-api",
     "services/workers",
     "apps/mobile"
@@ -18,9 +19,9 @@
     "npm": ">=10.0.0"
   },
   "scripts": {
-    "build:shared": "npm --workspace=@bell2bite/contracts run build && npm --workspace=@bell2bite/design-tokens run build && npm --workspace=@bell2bite/domain run build && npm --workspace=@bell2bite/api-client run build",
+    "build:shared": "npm --workspace=@bell2bite/contracts run build && npm --workspace=@bell2bite/design-tokens run build && npm --workspace=@bell2bite/domain run build && npm --workspace=@bell2bite/api-client run build && npm --workspace=@bell2bite/swiggy-mcp run build",
     "build": "npm run build:shared && npm --workspace=@bell2bite/core-api run build && npm --workspace=@bell2bite/workers run build",
-    "typecheck": "npm run build && npm --workspace=@bell2bite/contracts run typecheck && npm --workspace=@bell2bite/design-tokens run typecheck && npm --workspace=@bell2bite/domain run typecheck && npm --workspace=@bell2bite/api-client run typecheck && npm --workspace=@bell2bite/core-api run typecheck && npm --workspace=@bell2bite/workers run typecheck",
+    "typecheck": "npm run build && npm --workspace=@bell2bite/contracts run typecheck && npm --workspace=@bell2bite/design-tokens run typecheck && npm --workspace=@bell2bite/domain run typecheck && npm --workspace=@bell2bite/api-client run typecheck && npm --workspace=@bell2bite/swiggy-mcp run typecheck && npm --workspace=@bell2bite/core-api run typecheck && npm --workspace=@bell2bite/workers run typecheck",
     "typecheck:mobile": "npm run build:shared && npm --workspace=@bell2bite/mobile-ui run typecheck && npm --workspace=@bell2bite/mobile run typecheck",
     "dev:core-api": "npm --workspace=@bell2bite/core-api run dev",
     "dev:workers": "npm --workspace=@bell2bite/workers run dev",
@@ -33,7 +34,7 @@
     "db:reset": "node database/scripts/reset-demo.mjs",
     "cravegraph:aggregate": "node database/scripts/aggregate-cravegraph.mjs",
     "test:contracts": "npm --workspace=@bell2bite/contracts test",
-    "test:shared": "npm --workspace=@bell2bite/design-tokens test && npm --workspace=@bell2bite/domain test && npm --workspace=@bell2bite/api-client test",
+    "test:shared": "npm --workspace=@bell2bite/design-tokens test && npm --workspace=@bell2bite/domain test && npm --workspace=@bell2bite/api-client test && npm --workspace=@bell2bite/swiggy-mcp test",
     "test:mobile": "npm --workspace=@bell2bite/mobile test",
     "test:unit": "npm --workspace=@bell2bite/core-api run test:unit && npm --workspace=@bell2bite/workers run test:unit",
     "test:integration": "npm --workspace=@bell2bite/core-api run test:integration",

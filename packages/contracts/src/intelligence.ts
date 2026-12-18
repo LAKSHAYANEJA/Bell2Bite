@@ -78,6 +78,7 @@ export const AssistantIntentEnum = z.enum([
   'clarify_time_window',
   'unsupported',
 ]);
+export type AssistantIntent = z.infer<typeof AssistantIntentEnum>;
 
 export const AssistantInterpretRequestSchema = z.object({
   user_text: z.string().trim().min(1).max(400),
@@ -87,6 +88,9 @@ export const AssistantInterpretRequestSchema = z.object({
   }),
   allowed_intents: z.array(AssistantIntentEnum).min(1),
 });
+export type AssistantInterpretRequest = z.infer<
+  typeof AssistantInterpretRequestSchema
+>;
 
 export const AssistantInterpretResponseSchema = z.object({
   intent: AssistantIntentEnum,
@@ -94,6 +98,9 @@ export const AssistantInterpretResponseSchema = z.object({
   clarification_needed: z.boolean(),
   safe_response: z.string().min(1),
 });
+export type AssistantInterpretResponse = z.infer<
+  typeof AssistantInterpretResponseSchema
+>;
 
 export const DiscoveryRestaurantItemSchema = RestaurantCandidateSchema.extend({
   score_band: ScoreBandEnum,

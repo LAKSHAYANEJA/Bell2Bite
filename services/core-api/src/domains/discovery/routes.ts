@@ -1,10 +1,16 @@
 import type { FastifyInstance } from 'fastify';
 import { DateTime } from 'luxon';
 import { z } from 'zod';
-import { BudgetBandEnum, CampusZoneEnum, IsoDateSchema } from '@bell2bite/contracts';
+import {
+  AssistantInterpretRequestSchema,
+  BudgetBandEnum,
+  CampusZoneEnum,
+  IsoDateSchema,
+} from '@bell2bite/contracts';
 import type { AppConfig } from '../../config.js';
 import type { DbHandle } from '../../db.js';
 import type { CacheHandle } from '../../cache.js';
+import { forbiddenError } from '../../errors.js';
 import type { TelemetryRegistry } from '../../telemetry.js';
 import { getMe } from '../users/service.js';
 import { getMealWindows } from '../timetable/service.js';
@@ -103,6 +109,33 @@ export function registerDiscoveryRoutes(
         ranked,
         providerMode: providerRes.provider_mode,
         freshness: providerRes.freshness,
+      });
+    }
+  );
+
+  app.post(
+    '/v1/assistant/interpret',
+    {
+      preHandler: [deps.authenticate],
+      schema: {
+        tags: ['BELL2BITE Discovery'],
+        summary: 'Consent-gated natural-language discovery filter interpreter (zero transaction mutation)',
+      },
+    },
+    async (request) => {
+      const me = await getMe(deps.db, request.authUser!.id);
+      if (!me.consent.ai_assist_consent) {
+        throw forbiddenError(
+          'AI Assist consent is disabled. Enable ai_assist_consent in Preferences to use natural-language search.'
+        );
+      }
+      const parsed = AssistantInterpretRequestSchema.parse(request.body);
+      return deps.downstream.interpretWithIntelligence({
+        ...parsed,
+        allowed_context: {
+          available_minutes: parsed.allowed_context.available_minutes,
+          campus_zone: parsed.allowed_context.campus_zone ?? me.user.campus_zone_id,
+        },
       });
     }
   );

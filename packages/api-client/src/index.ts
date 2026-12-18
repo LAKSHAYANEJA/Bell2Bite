@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   AbuseReportResponseSchema,
   ApiErrorResponseSchema,
+  AssistantInterpretRequestSchema,
+  AssistantInterpretResponseSchema,
   BlockEntrySchema,
   CraveGraphInsightsResponseSchema,
   CreateBlockRequestSchema,
@@ -23,6 +25,7 @@ import {
   TimetableResponseSchema,
   UpdateConsentRequestSchema,
   UpdatePreferencesRequestSchema,
+  type AssistantInterpretRequest,
   type BudgetBand,
   type CampusZone,
   type CreateOpenTableRequest,
@@ -382,6 +385,18 @@ export function createBell2BiteClient(config: ApiClientConfig) {
           query: params as Record<string, unknown> | undefined,
           schema: DiscoveryRestaurantsResponseSchema,
         }),
+    },
+
+    assistant: {
+      interpret: (input: AssistantInterpretRequest) => {
+        const payload = AssistantInterpretRequestSchema.parse(input);
+        return request({
+          method: 'POST',
+          path: '/v1/assistant/interpret',
+          body: payload,
+          schema: AssistantInterpretResponseSchema,
+        });
+      },
     },
 
     openTables: {

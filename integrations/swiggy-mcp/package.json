@@ -1,0 +1,28 @@
+{
+  "name": "@bell2bite/swiggy-mcp",
+  "version": "1.0.0",
+  "description": "Swiggy MCP HTTP provider adapter and clearly labelled DemoSwiggyAdapter normalized to @bell2bite/contracts.",
+  "type": "module",
+  "main": "./dist/adapter.js",
+  "types": "./dist/adapter.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/adapter.d.ts",
+      "import": "./dist/adapter.js",
+      "default": "./dist/adapter.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/adapter.test.mjs"
+  },
+  "dependencies": {
+    "@bell2bite/contracts": "*",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "typescript": "^5.8.2"
+  }
+}
