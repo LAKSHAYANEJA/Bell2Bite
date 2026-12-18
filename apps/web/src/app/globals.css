@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  --font-jakarta: "Plus Jakarta Sans";
   --b2b-navy: #0b132b;
   --b2b-navy-soft: #142147;
   --b2b-orange: #f97316;
