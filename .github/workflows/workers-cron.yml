@@ -25,13 +25,17 @@ jobs:
             exit 0
           fi
           TARGET_URL="${TARGET_URL%/}"
-          curl -fsS -X POST "${TARGET_URL}/jobs/publish-outbox" \
-            -H "Authorization: Bearer ${WORKER_AUTH_TOKEN}" \
-            -H "Content-Type: application/json" \
-            -d '{}'
-          echo ""
-          curl -fsS -X POST "${TARGET_URL}/jobs/aggregate-cravegraph" \
-            -H "Authorization: Bearer ${WORKER_AUTH_TOKEN}" \
-            -H "Content-Type: application/json" \
-            -d '{}'
-          echo ""
+
+          for route in /jobs/publish-outbox /jobs/aggregate-cravegraph; do
+            STATUS=$(curl -sS --max-time 45 -o /tmp/worker-job.json -w "%{http_code}" -X POST "${TARGET_URL}${route}" \
+              -H "Authorization: Bearer ${WORKER_AUTH_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d '{}')
+            echo "POST ${route} -> HTTP ${STATUS}"
+            cat /tmp/worker-job.json
+            echo ""
+            if [ "$STATUS" -ge 400 ]; then
+              echo "::error::${route} failed with HTTP ${STATUS}"
+              exit 1
+            fi
+          done
