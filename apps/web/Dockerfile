@@ -12,7 +12,11 @@ COPY apps/web/package.json apps/web/package-lock.json* ./
 RUN npm ci
 
 COPY apps/web/ ./
-RUN npm run typecheck && npm run build && test -f /app/apps/web/.next/standalone/server.js
+RUN npm run typecheck && npm run build && \
+    if [ ! -f /app/apps/web/.next/standalone/server.js ] && [ -f /app/apps/web/.next/standalone/apps/web/server.js ]; then \
+      cp -r /app/apps/web/.next/standalone/apps/web/. /app/apps/web/.next/standalone/; \
+    fi && \
+    test -f /app/apps/web/.next/standalone/server.js
 
 FROM node:22-alpine AS runner
 WORKDIR /app
