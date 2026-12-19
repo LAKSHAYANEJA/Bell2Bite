@@ -427,10 +427,7 @@ export default function HomeBell2BiteScreen() {
                     </View>
 
                     <View style={styles.reasonWrap}>
-                      {item.reason_labels?.slice(0, 2).map((lbl) => (
-                        <StatusPill key={lbl} label={lbl} tone="neutral" compact />
-                      ))}
-                      {item.reason_codes.slice(0, 2).map((rc) => (
+                      {item.reason_codes.slice(0, 3).map((rc) => (
                         <StatusPill
                           key={rc}
                           label={REASON_CODE_LABELS[rc] ?? rc}

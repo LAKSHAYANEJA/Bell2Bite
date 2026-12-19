@@ -76,7 +76,7 @@ export default function SignInScreen() {
   };
 
   return (
-    <ScreenContainer scrollable style={styles.screenBg}>
+    <ScreenContainer scroll style={styles.screenBg}>
       {/* Vibrant Campus Canopy Hero */}
       <Animated.View entering={FadeInDown.duration(400)} style={styles.heroCanopy}>
         <View style={styles.brandRow}>

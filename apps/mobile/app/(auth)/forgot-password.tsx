@@ -61,7 +61,7 @@ export default function ForgotPasswordScreen() {
   };
 
   return (
-    <ScreenContainer scrollable style={styles.screenBg}>
+    <ScreenContainer scroll style={styles.screenBg}>
       <Pressable onPress={() => router.back()} style={styles.backRow}>
         <Ionicons name="arrow-back" size={18} color="#B6F542" />
         <Text style={styles.backText}>Back to Sign In</Text>

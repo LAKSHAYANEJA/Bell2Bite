@@ -286,7 +286,7 @@ export function deterministicRankFallback(
 ): RankedFoodCandidate[] {
   const effectiveBudget = filters.maxBudgetInr ?? profile.budget_band_inr;
   return candidates
-    .map((c) => {
+    .map((c): RankedFoodCandidate | null => {
       const totalEta = c.prep_minutes + c.delivery_minutes;
       const bufferRemaining = activeWindow.usable_minutes - totalEta;
       const fitsWindow = c.is_available && bufferRemaining >= 0;
@@ -334,11 +334,11 @@ export function deterministicRankFallback(
         fits_window: fitsWindow,
         total_eta_minutes: totalEta,
         buffer_remaining_minutes: bufferRemaining,
-        reason_codes: [],
+        reason_codes: [] as string[],
         reason_labels: reasons.slice(0, 3),
       };
     })
-    .filter((item): item is RankedFoodCandidate => Boolean(item))
+    .filter((item): item is RankedFoodCandidate => item !== null)
     .sort((a, b) => Number(b.fits_window) - Number(a.fits_window) || b.score - a.score)
     .map((item, idx) => ({ ...item, rank: idx + 1 }));
 }

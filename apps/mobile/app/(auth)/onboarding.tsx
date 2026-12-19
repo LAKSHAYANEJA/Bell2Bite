@@ -61,7 +61,7 @@ export default function OnboardingScreen() {
   };
 
   return (
-    <ScreenContainer scrollable style={styles.screenBg}>
+    <ScreenContainer scroll style={styles.screenBg}>
       <View style={styles.header}>
         <Text style={styles.badge}>EMAIL VERIFIED · FINAL STEP</Text>
         <Text style={styles.title}>Customize Your Break Picks</Text>

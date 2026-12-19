@@ -17,6 +17,7 @@ export interface ScreenContainerProps {
   refreshing?: boolean;
   onRefresh?: () => void;
   edges?: Edge[];
+  style?: ViewStyle;
   contentStyle?: ViewStyle;
   header?: ReactNode;
 }
@@ -27,11 +28,12 @@ export function ScreenContainer({
   refreshing = false,
   onRefresh,
   edges = ['top'],
+  style,
   contentStyle,
   header,
 }: ScreenContainerProps) {
   return (
-    <SafeAreaView style={styles.safe} edges={edges}>
+    <SafeAreaView style={[styles.safe, style]} edges={edges}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
