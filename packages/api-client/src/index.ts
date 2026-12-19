@@ -201,7 +201,7 @@ export function createBell2BiteClient(config: ApiClientConfig) {
     path: string;
     query?: Record<string, unknown>;
     body?: unknown;
-    schema?: z.ZodType<T>;
+    schema?: z.ZodType<T, z.ZodTypeDef, unknown>;
     auth?: boolean;
     timeoutMs?: number;
   }): Promise<T> {

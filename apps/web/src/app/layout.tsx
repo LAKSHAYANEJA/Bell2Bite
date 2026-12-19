@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "maplibre-gl/dist/maplibre-gl.css";
 import { Bell2BiteProvider } from "@/lib/bell2bite-store";
 import { MotionShell } from "@/components/MotionShell";
 

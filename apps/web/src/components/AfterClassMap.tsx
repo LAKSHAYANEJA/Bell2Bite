@@ -51,7 +51,6 @@ export function AfterClassMap({
     (async () => {
       if (!containerRef.current || mapRef.current) return;
       const maplibre = (await import("maplibre-gl")).default;
-      await import("maplibre-gl/dist/maplibre-gl.css");
       if (disposed || !containerRef.current) return;
 
       const start = pickedCoords ?? visibleMapTables[0]

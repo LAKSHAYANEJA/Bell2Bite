@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@bell2bite/contracts": "*",
+    "@bell2bite/domain": "*",
     "@bell2bite/swiggy-mcp": "*",
     "@fastify/cors": "^10.0.2",
     "@fastify/helmet": "^13.0.1",
