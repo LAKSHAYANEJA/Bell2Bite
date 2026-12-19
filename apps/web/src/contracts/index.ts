@@ -7,7 +7,13 @@ export type DemoAccountKey = "maya" | "arjun" | "rohan" | "canteen_partner";
 export interface UserProfile {
   id: string;
   display_name: string;
+  email?: string | null;
+  email_verified?: boolean;
+  onboarding_completed?: boolean;
   campus: string;
+  campus_name?: string | null;
+  department_or_batch?: string | null;
+  phone?: string | null;
   campus_zone_id?: string | null;
   role?: "student" | "partner_viewer" | "admin";
   dietary: DietaryPreference;
@@ -52,12 +58,15 @@ export interface MenuItem {
   is_veg: boolean;
   calories_approx?: number;
   prep_minutes: number;
+  discount_percent?: number;
   tags: string[];
 }
 
 export interface FoodCandidate {
   id: string;
+  venue_id?: string;
   restaurant_name: string;
+  venue_type_label?: string;
   area_zone: string;
   area_id?: string;
   cuisines: string[];
@@ -116,7 +125,25 @@ export interface OpenTable {
   viewer_request_status?: string | null;
   venue_note?: string | null;
   house_rules?: string | null;
+  show_on_map?: boolean;
+  map_lat?: number | null;
+  map_lng?: number | null;
+  is_demo?: boolean;
   requests: OpenTableJoinRequest[];
+}
+
+export interface CampusOrderRecord {
+  id: string;
+  venue_id: string | null;
+  venue_name: string;
+  items: Array<{ item_id: string; name: string; qty: number; unit_price_inr: number }>;
+  total_inr: number;
+  pickup_window_label: string;
+  pickup_code: string;
+  status: "placed" | "preparing" | "ready_for_pickup" | "picked_up" | "cancelled";
+  note: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface CraveGraphInsight {
@@ -127,7 +154,42 @@ export interface CraveGraphInsight {
   is_synthetic_fixture: boolean;
   limitations_note: string;
   suppressed_cohorts_count: number;
-  top_cuisines: Array<{ cuisine: string; share_pct: number; demand_band: string }>;
-  peak_windows: Array<{ time_bucket: string; order_index: number; avg_budget_inr: number }>;
-  budget_bands: Array<{ label: string; pct: number }>;
+  top_cuisines: { cuisine: string; share_pct: number; demand_band: string }[];
+  peak_windows: { time_bucket: string; order_index: number; avg_budget_inr: number }[];
+  budget_bands: { label: string; pct: number }[];
+}
+
+export interface VendorVenuePublic {
+  id: string;
+  owner_user_id: string;
+  name: string;
+  venue_type: "shop" | "canteen" | "restaurant" | "food_booth";
+  campus_zone_id: string;
+  address_line: string;
+  map_lat: number | null;
+  map_lng: number | null;
+  opening_time: string;
+  closing_time: string;
+  avg_prep_minutes: number;
+  is_open_now: boolean;
+  busy_mode: "normal" | "busy" | "paused";
+  veg_friendly: boolean;
+  contact_phone: string | null;
+  banner_tagline: string | null;
+  description: string | null;
+}
+
+export interface VendorMenuItemPublic {
+  id: string;
+  venue_id: string;
+  name: string;
+  category: string;
+  cuisine: string;
+  price_inr: number;
+  prep_minutes: number;
+  is_veg: boolean;
+  is_available: boolean;
+  discount_percent: number;
+  description: string | null;
+  image_key: string | null;
 }

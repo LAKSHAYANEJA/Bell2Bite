@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -20,6 +20,7 @@ import { Bell2BiteApiError } from '@bell2bite/api-client';
 import { colors, radii, spacing, typography } from '@bell2bite/design-tokens';
 import {
   buildIsoTimestampWithTimezone,
+  CAMPUS_ZONE_COORDS,
   CUISINE_OPTIONS,
   getTodayIsoDateInTimezone,
 } from '@bell2bite/domain';
@@ -31,6 +32,7 @@ import {
   ScreenContainer,
   TextField,
 } from '@bell2bite/mobile-ui';
+import { CampusAfterClassMap } from '../../src/components/CampusAfterClassMap';
 import { useAnalyticsCapture } from '../../src/hooks/useAnalyticsCapture';
 import {
   useCreateOpenTableMutation,
@@ -91,6 +93,11 @@ export default function CreateOpenTableScreen() {
       ? params.date
       : getTodayIsoDateInTimezone(timezone);
 
+  const [showOnMap, setShowOnMap] = useState(true);
+  const [pickedCoords, setPickedCoords] = useState<{ lat: number; lng: number }>(
+    () => CAMPUS_ZONE_COORDS[initialArea] ?? CAMPUS_ZONE_COORDS.central_canteen
+  );
+
   const {
     control,
     handleSubmit,
@@ -137,6 +144,9 @@ export default function CreateOpenTableScreen() {
         visibility: values.visibility,
         house_rules: values.house_rules?.trim() || null,
         venue_note: values.venue_note?.trim() || null,
+        show_on_map: showOnMap,
+        map_lat: showOnMap ? pickedCoords.lat : null,
+        map_lng: showOnMap ? pickedCoords.lng : null,
       });
 
       void captureEvent({
@@ -242,12 +252,38 @@ export default function CreateOpenTableScreen() {
                 key={z}
                 label={CAMPUS_ZONE_METADATA[z].label}
                 selected={value === z}
-                onPress={() => onChange(z)}
+                onPress={() => {
+                  onChange(z);
+                  if (CAMPUS_ZONE_COORDS[z]) {
+                    setPickedCoords(CAMPUS_ZONE_COORDS[z]);
+                  }
+                }}
               />
             ))}
           </View>
         )}
       />
+
+      <Card muted style={{ gap: 8 }}>
+        <View style={styles.stepperRow}>
+          <Text style={styles.groupLabel}>Appear on Campus Map</Text>
+          <Switch
+            value={showOnMap}
+            onValueChange={setShowOnMap}
+            trackColor={{ false: colors.borderStrong, true: '#FF5A1F' }}
+          />
+        </View>
+        {showOnMap ? (
+          <CampusAfterClassMap
+            tables={[]}
+            selectedTableId={null}
+            onSelectTable={() => {}}
+            pickerMode
+            pickedCoords={pickedCoords}
+            onPickCoords={(c) => setPickedCoords(c)}
+          />
+        ) : null}
+      </Card>
 
       <Text style={styles.groupLabel}>Cuisine</Text>
       <Controller

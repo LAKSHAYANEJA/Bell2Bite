@@ -6,7 +6,6 @@ import {
   CAMPUS_ZONE_METADATA,
   type BudgetBand,
   type CampusZone,
-  type DemoAccountKey,
 } from '@bell2bite/contracts';
 import { Bell2BiteApiError } from '@bell2bite/api-client';
 import { colors, radii, spacing, typography } from '@bell2bite/design-tokens';
@@ -29,8 +28,6 @@ import {
   StatusPill,
   TextField,
 } from '@bell2bite/mobile-ui';
-import { ALLOW_DEMO_AUTH, APP_ENV } from '../../src/config/env';
-import { getEffectiveApiBaseUrl } from '../../src/lib/api';
 import { useAuthActions } from '../../src/hooks/useAuthSession';
 import {
   useBlocksQuery,
@@ -44,7 +41,7 @@ import { useAppStore } from '../../src/store/app-store';
 
 export default function ProfileSettingsScreen() {
   const { isConnected } = useNetworkStatus();
-  const { signOut, signInWithDemoAccount } = useAuthActions();
+  const { signOut } = useAuthActions();
 
   const meQuery = useMeQuery();
   const blocksQuery = useBlocksQuery();
@@ -67,7 +64,6 @@ export default function ProfileSettingsScreen() {
     requestId?: string | null;
   } | null>(null);
   const [blocksModalOpen, setBlocksModalOpen] = useState(false);
-  const [switchingAccount, setSwitchingAccount] = useState<DemoAccountKey | null>(null);
 
   useEffect(() => {
     if (!meQuery.data) return;
@@ -107,7 +103,7 @@ export default function ProfileSettingsScreen() {
         cuisine_preferences: cuisines,
         dietary_preferences: dietary,
       });
-      setSaveNotice('Preferences saved to Core API.');
+      setSaveNotice('Preferences updated!');
     } catch (err) {
       if (err instanceof Bell2BiteApiError) {
         setSaveErr({ message: err.message, requestId: err.requestId });
@@ -127,20 +123,6 @@ export default function ProfileSettingsScreen() {
     }
   };
 
-  const handleSwitchDemo = async (account: DemoAccountKey) => {
-    setSwitchingAccount(account);
-    setSaveErr(null);
-    try {
-      await signInWithDemoAccount(account);
-    } catch (err) {
-      setSaveErr({
-        message: err instanceof Error ? err.message : 'Unable to switch demo account.',
-      });
-    } finally {
-      setSwitchingAccount(null);
-    }
-  };
-
   const me = meQuery.data;
 
   return (
@@ -149,9 +131,9 @@ export default function ProfileSettingsScreen() {
       onRefresh={() => void meQuery.refetch()}
     >
       <View style={styles.header}>
-        <Text style={styles.title}>Profile & Settings</Text>
+        <Text style={styles.title}>Profile &amp; Food Pass</Text>
         <Text style={styles.subtitle}>
-          Env: {APP_ENV} · {getEffectiveApiBaseUrl()}
+          Manage your campus zone, break buffer, and privacy preferences
         </Text>
       </View>
 
@@ -232,7 +214,7 @@ export default function ProfileSettingsScreen() {
               onChangeText={setMaxRupeesText}
               keyboardType="numeric"
               placeholder="180"
-              helperText="Stored in integer INR paise on Core API."
+              helperText="Your usual comfortable break budget in rupees."
             />
 
             <Text style={styles.groupLabel}>Preferred Cuisines</Text>
@@ -268,20 +250,16 @@ export default function ProfileSettingsScreen() {
           </Card>
 
           <SectionHeader
-            title="Privacy & Consent Controls"
-            subtitle={`Policy ${me.consent.consent_version} · Logged on Core API`}
+            title="Privacy &amp; Personalization"
+            subtitle="Your choices stay under your control"
           />
 
           <Card style={styles.sectionCard}>
             <View style={styles.switchRow}>
               <View style={styles.switchTextWrap}>
-                <Text style={styles.switchLabel}>CRAVEGRAPH Analytics Consent</Text>
+                <Text style={styles.switchLabel}>Anonymous Campus Trends</Text>
                 <Text style={styles.switchDesc}>
-                  Optional. Allows coarse time-bucket & zone demand events (revoking
-                  stops capture immediately).
-                  {me.consent.analytics_consent_updated_at
-                    ? ` Updated ${formatIsoDateTimeShort(me.consent.analytics_consent_updated_at)}.`
-                    : ''}
+                  Optional. Helps highlight popular break cravings safely without identifying you.
                 </Text>
               </View>
               <Switch
@@ -296,10 +274,9 @@ export default function ProfileSettingsScreen() {
 
             <View style={styles.switchRow}>
               <View style={styles.switchTextWrap}>
-                <Text style={styles.switchLabel}>AfterClass Social Visibility</Text>
+                <Text style={styles.switchLabel}>AfterClass Map Visibility</Text>
                 <Text style={styles.switchDesc}>
-                  Allows your display name on Open Tables you host or request to join.
-                  Timetables stay private.
+                  Show your hosted tables on the campus map so classmates can request to join.
                 </Text>
               </View>
               <Switch
@@ -314,10 +291,9 @@ export default function ProfileSettingsScreen() {
 
             <View style={styles.switchRow}>
               <View style={styles.switchTextWrap}>
-                <Text style={styles.switchLabel}>AI Ranking Explanations</Text>
+                <Text style={styles.switchLabel}>Smart Break Recommendations</Text>
                 <Text style={styles.switchDesc}>
-                  Permits stateless FastAPI ranking explanations (never alters timetable
-                  or seats).
+                  Personalize kitchen ranking &amp; walk estimates for your class schedule.
                 </Text>
               </View>
               <Switch
@@ -332,8 +308,8 @@ export default function ProfileSettingsScreen() {
           </Card>
 
           <SectionHeader
-            title="Notification Preferences (Device)"
-            subtitle="Local client preferences; remote push registration pending backend endpoint"
+            title="Reminders"
+            subtitle="Alert settings for upcoming class breaks"
           />
 
           <Card style={styles.sectionCard}>
@@ -388,7 +364,7 @@ export default function ProfileSettingsScreen() {
 
           <Card style={styles.sectionCard}>
             <Button
-              label={`Blocked Users (${blocksQuery.data?.items.length ?? 0})`}
+              label={`Hidden / Blocked People (${blocksQuery.data?.items.length ?? 0})`}
               variant="outline"
               onPress={() => setBlocksModalOpen(true)}
             />
@@ -398,26 +374,6 @@ export default function ProfileSettingsScreen() {
               onPress={() => void signOut()}
             />
           </Card>
-
-          {ALLOW_DEMO_AUTH ? (
-            <Card muted style={styles.sectionCard}>
-              <Text style={styles.groupLabel}>Switch Demo Account</Text>
-              <View style={styles.chipWrap}>
-                {(['maya', 'arjun', 'rohan', 'canteen_partner'] as DemoAccountKey[]).map(
-                  (acc) => (
-                    <Chip
-                      key={acc}
-                      label={
-                        switchingAccount === acc ? `Switching (${acc})...` : acc
-                      }
-                      selected={false}
-                      onPress={() => void handleSwitchDemo(acc)}
-                    />
-                  )
-                )}
-              </View>
-            </Card>
-          ) : null}
         </>
       ) : null}
 

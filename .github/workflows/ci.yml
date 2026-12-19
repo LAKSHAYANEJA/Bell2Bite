@@ -236,6 +236,12 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Install Partner Admin (Vue 3) dependencies & build
+        working-directory: apps/partner-web
+        run: |
+          npm ci
+          npm run build
+
       - name: Install Web dependencies, typecheck & build
         working-directory: apps/web
         env:

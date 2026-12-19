@@ -321,8 +321,8 @@ export default function OpenTableDetailScreen() {
           </View>
         ) : (
           <Text style={styles.lockedText}>
-            Privacy protected: Exact meetup details and participant names are revealed
-            by the backend only after the host accepts your join request.
+            Privacy protected: Exact meetup details and guest names are unlocked
+            only after the host accepts your join request.
           </Text>
         )}
       </Card>
@@ -375,7 +375,7 @@ export default function OpenTableDetailScreen() {
         <View style={styles.hostSection}>
           <SectionHeader
             title={`Join Requests (${table.join_requests.length})`}
-            subtitle="Host approval enforces atomic seat capacity"
+            subtitle="Accepting a guest automatically reserves a seat"
           />
           {table.join_requests.length === 0 ? (
             <Card muted>

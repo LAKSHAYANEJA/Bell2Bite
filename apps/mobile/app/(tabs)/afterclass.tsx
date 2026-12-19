@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import {
   BUDGET_BAND_PAISE_RANGES,
-  CAMPUS_ZONE_METADATA,
   type BudgetBand,
   type CampusZone,
+  type OpenTablePublicSummary,
 } from '@bell2bite/contracts';
 import { Bell2BiteApiError } from '@bell2bite/api-client';
 import { colors, radii, spacing, typography } from '@bell2bite/design-tokens';
@@ -29,9 +30,11 @@ import {
   ScreenContainer,
   StatusPill,
 } from '@bell2bite/mobile-ui';
+import { CampusAfterClassMap } from '../../src/components/CampusAfterClassMap';
 import {
   useMeQuery,
   useOpenTablesQuery,
+  useQuickRequestJoinMutation,
   useTimetableQuery,
 } from '../../src/hooks/useBell2BiteQueries';
 import { useNetworkStatus } from '../../src/hooks/useNetworkStatus';
@@ -43,202 +46,172 @@ export default function AfterClassScreen() {
   const { isConnected } = useNetworkStatus();
   const meQuery = useMeQuery();
   const timetableQuery = useTimetableQuery();
+  const quickJoinMutation = useQuickRequestJoinMutation();
 
   const [segment, setSegment] = useState<AfterClassTab>('explore');
-  const [areaFilter, setAreaFilter] = useState<CampusZone | undefined>(undefined);
   const [cuisineFilter, setCuisineFilter] = useState<string | undefined>(undefined);
   const [budgetFilter, setBudgetFilter] = useState<BudgetBand | undefined>(undefined);
-  const [includeFull, setIncludeFull] = useState(false);
-  const [limit, setLimit] = useState(20);
+  const [areaFilter, setAreaFilter] = useState<CampusZone | undefined>(undefined);
+  const [selectedTable, setSelectedTable] = useState<OpenTablePublicSummary | null>(null);
+  const [joinFeedback, setJoinFeedback] = useState<string | null>(null);
 
   const tablesQuery = useOpenTablesQuery({
     area_id: areaFilter,
     cuisine: cuisineFilter,
     budget_band: budgetFilter,
-    include_full: segment === 'mine' ? true : includeFull,
-    limit,
+    include_full: true,
+    real_only: true,
+    limit: 30,
     offset: 0,
   });
 
   const timezone = timetableQuery.data?.timezone ?? 'Asia/Kolkata';
-  const canStudentAct = meQuery.data?.user.role !== 'partner_viewer';
+
+  // Strictly real users' active hosted tables only
+  const realTables = useMemo(
+    () => (tablesQuery.data?.items ?? []).filter((t) => !t.is_demo),
+    [tablesQuery.data]
+  );
 
   const visibleItems = useMemo(() => {
-    const items = tablesQuery.data?.items ?? [];
     if (segment === 'mine') {
-      return items.filter(
-        (t) => t.viewer_is_host || t.viewer_request_status !== null
-      );
+      return realTables.filter((t) => t.viewer_is_host || t.viewer_request_status !== null);
     }
-    return items;
-  }, [tablesQuery.data, segment]);
+    return realTables;
+  }, [realTables, segment]);
 
   const cacheBanner = describeClientCacheState({
     isConnected,
     dataUpdatedAtMs: tablesQuery.dataUpdatedAt ?? 0,
   });
 
-  const apiErr =
-    tablesQuery.error instanceof Bell2BiteApiError ? tablesQuery.error : null;
+  const apiErr = tablesQuery.error instanceof Bell2BiteApiError ? tablesQuery.error : null;
+
+  const handleQuickJoin = async (tbl: OpenTablePublicSummary) => {
+    setJoinFeedback(null);
+    try {
+      await quickJoinMutation.mutateAsync({
+        tableId: tbl.id,
+        note: 'Hey! Coming from nearby block — would love to join.',
+      });
+      setJoinFeedback(`Sent join request to ${tbl.host_display_name}!`);
+      setSelectedTable(null);
+    } catch (err) {
+      setJoinFeedback(err instanceof Error ? err.message : 'Unable to send join request.');
+    }
+  };
 
   return (
     <ScreenContainer
       refreshing={tablesQuery.isRefetching}
       onRefresh={() => void tablesQuery.refetch()}
     >
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <Text style={styles.title}>AfterClass</Text>
+      <View style={styles.canopyHeader}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.badge}>AFTERCLASS · LIVE CAMPUS MAP</Text>
+          <Text style={styles.title}>Share Meals Between Classes</Text>
           <Text style={styles.subtitle}>
-            Opt-in campus Open Tables · Privacy-gated meetups
+            Only real students currently hosting appear on the map
           </Text>
         </View>
-        {canStudentAct ? (
-          <Button
-            label="+ Host Table"
-            onPress={() => router.push('/open-table/create')}
-            style={styles.hostBtn}
-          />
-        ) : null}
+        <Button
+          label="+ Host Table"
+          onPress={() => router.push('/open-table/create')}
+          style={{ backgroundColor: '#FF5A1F', minHeight: 40, paddingHorizontal: 14 }}
+        />
       </View>
 
       <DataHonestyBanner state={cacheBanner} />
 
-      {!canStudentAct ? (
-        <Card muted>
-          <Text style={styles.roleNote}>
-            Signed in as Partner Viewer. Viewing Open Tables is allowed, while hosting
-            or requesting seats requires a student account.
-          </Text>
-        </Card>
+      {joinFeedback ? (
+        <View style={styles.feedbackPill}>
+          <Text style={styles.feedbackText}>{joinFeedback}</Text>
+        </View>
+      ) : null}
+
+      {/* Interactive Real-User Campus Map */}
+      <CampusAfterClassMap
+        tables={realTables}
+        selectedTableId={selectedTable?.id ?? null}
+        onSelectTable={(tbl) => setSelectedTable(tbl)}
+      />
+
+      {selectedTable ? (
+        <Animated.View entering={FadeInDown.duration(220)}>
+          <Card style={styles.selectedMapCard}>
+            <View style={styles.cardTop}>
+              <StatusPill label={selectedTable.area_label} tone="brand" compact />
+              <Text style={styles.seatsText}>
+                {selectedTable.seats_taken}/{selectedTable.capacity} seats filled
+              </Text>
+            </View>
+            <Text style={styles.tableTitle}>{selectedTable.title}</Text>
+            <Text style={styles.tableMeta}>
+              Host: {selectedTable.host_display_name} · {formatSlugLabel(selectedTable.cuisine)} ·{' '}
+              {formatBudgetBand(selectedTable.budget_band)}
+            </Text>
+            <View style={styles.mapCardActions}>
+              {!selectedTable.viewer_is_host && !selectedTable.viewer_request_status ? (
+                <Button
+                  label="Request to Join"
+                  loading={quickJoinMutation.isPending}
+                  onPress={() => void handleQuickJoin(selectedTable)}
+                  style={{ flex: 1, backgroundColor: '#FF5A1F' }}
+                />
+              ) : null}
+              <Button
+                label="Open Details"
+                variant="outline"
+                onPress={() =>
+                  router.push({ pathname: '/open-table/[id]', params: { id: selectedTable.id } })
+                }
+                style={{ flex: 1 }}
+              />
+            </View>
+          </Card>
+        </Animated.View>
       ) : null}
 
       <View style={styles.segmentRow}>
         <Pressable
           onPress={() => setSegment('explore')}
-          style={[
-            styles.segmentBtn,
-            segment === 'explore' && styles.segmentBtnActive,
-          ]}
-          accessibilityRole="button"
+          style={[styles.segmentBtn, segment === 'explore' && styles.segmentBtnActive]}
         >
-          <Text
-            style={[
-              typography.bodySemibold,
-              segment === 'explore'
-                ? styles.segmentTextActive
-                : styles.segmentTextInactive,
-            ]}
-          >
-            Explore Tables
+          <Text style={[styles.segmentText, segment === 'explore' && styles.segmentTextActive]}>
+            Live Hosts ({realTables.length})
           </Text>
         </Pressable>
         <Pressable
           onPress={() => setSegment('mine')}
-          style={[
-            styles.segmentBtn,
-            segment === 'mine' && styles.segmentBtnActive,
-          ]}
-          accessibilityRole="button"
+          style={[styles.segmentBtn, segment === 'mine' && styles.segmentBtnActive]}
         >
-          <Text
-            style={[
-              typography.bodySemibold,
-              segment === 'mine'
-                ? styles.segmentTextActive
-                : styles.segmentTextInactive,
-            ]}
-          >
+          <Text style={[styles.segmentText, segment === 'mine' && styles.segmentTextActive]}>
             My Tables
           </Text>
         </Pressable>
       </View>
 
-      <View style={styles.filters}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
-        >
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+        <Chip label="All Cravings" selected={!cuisineFilter} onPress={() => setCuisineFilter(undefined)} />
+        {CUISINE_OPTIONS.map((c) => (
           <Chip
-            label="All zones"
-            selected={!areaFilter}
-            onPress={() => setAreaFilter(undefined)}
+            key={c.slug}
+            label={c.label}
+            selected={cuisineFilter === c.slug}
+            onPress={() => setCuisineFilter(cuisineFilter === c.slug ? undefined : c.slug)}
           />
-          {(Object.keys(CAMPUS_ZONE_METADATA) as CampusZone[]).map((z) => (
-            <Chip
-              key={z}
-              label={CAMPUS_ZONE_METADATA[z].label}
-              selected={areaFilter === z}
-              onPress={() => setAreaFilter(areaFilter === z ? undefined : z)}
-            />
-          ))}
-        </ScrollView>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
-        >
-          <Chip
-            label="All cuisines"
-            selected={!cuisineFilter}
-            onPress={() => setCuisineFilter(undefined)}
-          />
-          {CUISINE_OPTIONS.map((c) => (
-            <Chip
-              key={c.slug}
-              label={c.label}
-              selected={cuisineFilter === c.slug}
-              onPress={() =>
-                setCuisineFilter(cuisineFilter === c.slug ? undefined : c.slug)
-              }
-            />
-          ))}
-        </ScrollView>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
-        >
-          <Chip
-            label="Any budget"
-            selected={!budgetFilter}
-            onPress={() => setBudgetFilter(undefined)}
-          />
-          {(Object.keys(BUDGET_BAND_PAISE_RANGES) as BudgetBand[]).map((b) => (
-            <Chip
-              key={b}
-              label={BUDGET_BAND_PAISE_RANGES[b].label}
-              selected={budgetFilter === b}
-              onPress={() => setBudgetFilter(budgetFilter === b ? undefined : b)}
-            />
-          ))}
-        </ScrollView>
-
-        {segment === 'explore' ? (
-          <View style={styles.toggleRow}>
-            <Text style={styles.toggleLabel}>Include full tables</Text>
-            <Switch
-              value={includeFull}
-              onValueChange={setIncludeFull}
-              trackColor={{ false: colors.borderStrong, true: colors.brandPrimary }}
-            />
-          </View>
-        ) : null}
-      </View>
+        ))}
+      </ScrollView>
 
       {tablesQuery.isLoading && !tablesQuery.data ? (
         <View style={styles.list}>
           <LoadingSkeletonCard lines={4} />
-          <LoadingSkeletonCard lines={4} />
+          <LoadingSkeletonCard lines={3} />
         </View>
       ) : tablesQuery.isError && !tablesQuery.data ? (
         <ErrorBanner
-          title="Could not load Open Tables"
+          title="Could not load live tables"
           message={apiErr?.message ?? 'Check connection and retry.'}
-          requestId={apiErr?.requestId}
           onRetry={() => void tablesQuery.refetch()}
         />
       ) : visibleItems.length > 0 ? (
@@ -253,21 +226,12 @@ export default function AfterClassScreen() {
               <Pressable
                 key={table.id}
                 onPress={() =>
-                  router.push({
-                    pathname: '/open-table/[id]',
-                    params: { id: table.id },
-                  })
+                  router.push({ pathname: '/open-table/[id]', params: { id: table.id } })
                 }
-                accessibilityRole="button"
-                accessibilityLabel={`View ${table.title}`}
               >
                 <Card style={styles.tableCard}>
                   <View style={styles.cardTop}>
-                    <StatusPill
-                      label={statusMeta.label}
-                      tone={statusMeta.tone}
-                      compact
-                    />
+                    <StatusPill label={statusMeta.label} tone={statusMeta.tone} compact />
                     {table.viewer_is_host ? (
                       <StatusPill label="You are host" tone="brand" compact />
                     ) : reqMeta ? (
@@ -277,76 +241,33 @@ export default function AfterClassScreen() {
 
                   <Text style={styles.tableTitle}>{table.title}</Text>
                   <Text style={styles.tableMeta}>
-                    Hosted by {table.host_display_name} ·{' '}
-                    {formatIsoDateTimeShort(table.start_at, timezone)}
+                    {table.host_display_name} · {formatIsoDateTimeShort(table.start_at, timezone)}
                   </Text>
 
                   <View style={styles.tagRow}>
                     <StatusPill label={table.area_label} tone="neutral" compact />
-                    <StatusPill
-                      label={formatSlugLabel(table.cuisine)}
-                      tone="neutral"
-                      compact
-                    />
-                    <StatusPill
-                      label={formatBudgetBand(table.budget_band)}
-                      tone="neutral"
-                      compact
-                    />
+                    <StatusPill label={formatSlugLabel(table.cuisine)} tone="neutral" compact />
+                    <StatusPill label={formatBudgetBand(table.budget_band)} tone="neutral" compact />
                   </View>
 
                   <View style={styles.capacityRow}>
                     <Text style={styles.seatsText}>
-                      {table.seats_taken}/{table.capacity} seats taken ·{' '}
-                      {table.remaining_seats} left
+                      {table.seats_taken}/{table.capacity} seats · {table.remaining_seats} left
                     </Text>
-                    <Text style={styles.privacyHint}>
-                      Venue note shared after acceptance
-                    </Text>
+                    <Text style={styles.privacyHint}>Meetup note unlocked on accept</Text>
                   </View>
                 </Card>
               </Pressable>
             );
           })}
-
-          {tablesQuery.data?.pagination.has_more ? (
-            <Button
-              label="Load more tables"
-              variant="outline"
-              onPress={() => setLimit((prev) => prev + 20)}
-              loading={tablesQuery.isFetching}
-            />
-          ) : null}
         </View>
       ) : (
         <EmptyState
           icon="people-outline"
-          title={
-            segment === 'mine'
-              ? 'No hosted or joined tables yet'
-              : 'No matching Open Tables'
-          }
-          description={
-            segment === 'mine'
-              ? 'Host an Open Table or request to join one from Explore.'
-              : 'Try broadening your zone, cuisine, or budget filters.'
-          }
-          actionLabel={
-            segment === 'mine' && canStudentAct
-              ? 'Host Open Table'
-              : areaFilter || cuisineFilter || budgetFilter
-                ? 'Clear Filters'
-                : undefined
-          }
-          onAction={() => {
-            if (segment === 'mine' && canStudentAct) {
-              router.push('/open-table/create');
-            } else {
-              setAreaFilter(undefined);
-              setCuisineFilter(undefined);
-              setBudgetFilter(undefined);
-            }
-          }}
+          title={segment === 'mine' ? 'No active hosted or joined tables' : 'No live hosts right now'}
+          description="Only real verified users who tap + Host Table appear on the campus map. Be the first to host one!"
+          actionLabel="Host Open Table"
+          onAction={() => router.push('/open-table/create')}
         />
       )}
     </ScreenContainer>
@@ -354,61 +275,63 @@ export default function AfterClassScreen() {
 }
 
 const styles = StyleSheet.create({
-  header: {
+  canopyHeader: {
+    backgroundColor: '#160B3B',
+    borderRadius: radii.xl,
+    padding: spacing.md,
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: spacing.sm,
   },
-  headerLeft: { flex: 1, gap: 2 },
-  title: { ...typography.h1, color: colors.inkPrimary },
-  subtitle: { ...typography.caption, color: colors.inkSecondary },
-  hostBtn: { minHeight: 40, paddingHorizontal: spacing.md },
-  roleNote: { ...typography.caption, color: colors.inkSecondary },
+  badge: { fontSize: 10, fontWeight: '900', color: '#B6F542', letterSpacing: 1 },
+  title: { ...typography.h2, color: '#FFFFFF', marginTop: 2 },
+  subtitle: { ...typography.micro, color: '#CBD5E1', marginTop: 2 },
+  feedbackPill: {
+    backgroundColor: '#ECFDF5',
+    borderRadius: radii.md,
+    padding: spacing.sm,
+  },
+  feedbackText: { ...typography.captionMedium, color: '#065F46' },
+  selectedMapCard: {
+    borderColor: '#FF5A1F',
+    borderWidth: 1.5,
+    gap: spacing.xs,
+  },
+  mapCardActions: { flexDirection: 'row', gap: spacing.xs, marginTop: spacing.xs },
   segmentRow: {
     flexDirection: 'row',
     backgroundColor: colors.surfaceSubtle,
-    borderRadius: radii.sm,
+    borderRadius: radii.pill,
     padding: 4,
     gap: 4,
   },
   segmentBtn: {
     flex: 1,
-    minHeight: 40,
-    borderRadius: radii.xs,
+    minHeight: 38,
+    borderRadius: radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  segmentBtnActive: {
-    backgroundColor: colors.surface,
-  },
-  segmentTextActive: { color: colors.brandPrimary },
-  segmentTextInactive: { color: colors.inkSecondary },
-  filters: { gap: spacing.xs },
+  segmentBtnActive: { backgroundColor: '#160B3B' },
+  segmentText: { ...typography.captionMedium, color: colors.inkSecondary },
+  segmentTextActive: { color: '#B6F542', fontWeight: '800' },
   filterRow: { gap: spacing.xs, paddingRight: spacing.md },
-  toggleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 4,
-  },
-  toggleLabel: { ...typography.captionMedium, color: colors.inkPrimary },
   list: { gap: spacing.sm },
   tableCard: { gap: spacing.xs },
-  cardTop: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  tableTitle: { ...typography.h3, color: colors.inkPrimary },
+  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.xs },
+  tableTitle: { ...typography.h3, color: '#160B3B' },
   tableMeta: { ...typography.caption, color: colors.inkSecondary },
-  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   capacityRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: spacing.xs,
-    paddingTop: spacing.xs,
+    marginTop: 4,
+    paddingTop: 6,
     borderTopWidth: 1,
     borderTopColor: colors.borderSubtle,
-    gap: spacing.sm,
   },
-  seatsText: { ...typography.captionMedium, color: colors.brandSecondary },
+  seatsText: { ...typography.captionMedium, color: '#FF5A1F' },
   privacyHint: { ...typography.micro, color: colors.inkMuted },
 });

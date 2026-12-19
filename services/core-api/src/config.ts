@@ -53,6 +53,16 @@ const ConfigSchema = z.object({
   FOOD_PROVIDER_TIMEOUT_MS: z.coerce.number().int().min(100).max(10000).default(1200),
   SWIGGY_MCP_URL: z.string().optional().default(''),
   SWIGGY_MCP_TOKEN: z.string().optional().default(''),
+  SMTP_HOST: z.string().default('smtp.gmail.com'),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(465),
+  SMTP_USER: z.string().optional().default(''),
+  SMTP_APP_PASSWORD: z.string().optional().default(''),
+  SMTP_FROM_NAME: z.string().default('Bell2Bite'),
+  OTP_TTL_MINUTES: z.coerce.number().int().min(3).max(30).default(10),
+  ALLOW_OTP_PREVIEW_FALLBACK: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
 });
 
 export type AppConfig = z.infer<typeof ConfigSchema>;

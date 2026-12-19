@@ -1,390 +1,349 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import type { DemoAccountKey } from '@bell2bite/contracts';
 import { Bell2BiteApiError } from '@bell2bite/api-client';
 import { colors, radii, spacing, typography } from '@bell2bite/design-tokens';
-import { validateApiBaseUrl } from '@bell2bite/domain';
 import {
   Button,
-  Card,
-  Chip,
   ErrorBanner,
   ScreenContainer,
-  StatusPill,
   TextField,
 } from '@bell2bite/mobile-ui';
-import {
-  ALLOW_DEMO_AUTH,
-  APP_ENV,
-  canCustomizeServerUrl,
-  DEFAULT_CORE_API_URL,
-} from '../../src/config/env';
-import { apiClient, getEffectiveApiBaseUrl } from '../../src/lib/api';
 import { useAuthActions } from '../../src/hooks/useAuthSession';
-import { useAppStore } from '../../src/store/app-store';
-
-const DEMO_CARDS: Array<{
-  key: DemoAccountKey;
-  name: string;
-  roleLabel: string;
-  summary: string;
-}> = [
-  {
-    key: 'maya',
-    name: 'Maya K.',
-    roleLabel: 'Student · Host',
-    summary: 'Overlapping Tue classes, South Gate Open Table host, analytics opt-in',
-  },
-  {
-    key: 'arjun',
-    name: 'Arjun R.',
-    roleLabel: 'Student · Guest',
-    summary: 'Hostel Zone student, tests joining Open Tables & seeing gated venue notes',
-  },
-  {
-    key: 'rohan',
-    name: 'Rohan S.',
-    roleLabel: 'Student · Opt-out',
-    summary: 'Analytics consent OFF by default; tests privacy-preserving core access',
-  },
-  {
-    key: 'canteen_partner',
-    name: 'Campus Dining Insights',
-    roleLabel: 'Partner Viewer',
-    summary: 'Views cohort-protected CRAVEGRAPH demand bands; restricted from Open Tables',
-  },
-];
 
 export default function SignInScreen() {
-  const { signInWithDemoAccount, signInWithBearerToken } = useAuthActions();
-  const sessionExpiredReason = useAppStore((s) => s.sessionExpiredReason);
-  const apiBaseUrlOverride = useAppStore((s) => s.apiBaseUrlOverride);
-  const setApiBaseUrlOverride = useAppStore((s) => s.setApiBaseUrlOverride);
+  const router = useRouter();
+  const { signInWithPassword, verifyEmailOtp, resendOtp } = useAuthActions();
 
-  const [loadingAccount, setLoadingAccount] = useState<DemoAccountKey | null>(null);
-  const [bearerToken, setBearerToken] = useState('');
-  const [tokenLoading, setTokenLoading] = useState(false);
-  const [showJwtInput, setShowJwtInput] = useState(!ALLOW_DEMO_AUTH);
-  const [showDevServer, setShowDevServer] = useState(false);
-  const [customUrlInput, setCustomUrlInput] = useState(
-    apiBaseUrlOverride ?? DEFAULT_CORE_API_URL
-  );
-  const [healthStatus, setHealthStatus] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<{ message: string; requestId?: string | null } | null>(
-    null
-  );
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [otp, setOtp] = useState('');
+  const [needsVerify, setNeedsVerify] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [noteMsg, setNoteMsg] = useState<string | null>(null);
 
-  const handleDemoLogin = async (account: DemoAccountKey) => {
+  const handleLogin = async () => {
     setErrorMsg(null);
-    setLoadingAccount(account);
+    setNoteMsg(null);
+    if (!email.trim() || !password) {
+      setErrorMsg('Please enter your email and password.');
+      return;
+    }
+    setLoading(true);
     try {
-      await signInWithDemoAccount(account);
+      await signInWithPassword({ email: email.trim(), password });
     } catch (err) {
-      if (err instanceof Bell2BiteApiError) {
-        setErrorMsg({ message: err.message, requestId: err.requestId });
-      } else {
-        setErrorMsg({
-          message: err instanceof Error ? err.message : 'Unable to sign in.',
-        });
+      const msg =
+        err instanceof Bell2BiteApiError || err instanceof Error
+          ? err.message
+          : 'Unable to sign in right now.';
+      setErrorMsg(msg);
+      if (msg.toLowerCase().includes('verify your email')) {
+        setNeedsVerify(true);
       }
     } finally {
-      setLoadingAccount(null);
+      setLoading(false);
     }
   };
 
-  const handleJwtLogin = async () => {
-    if (!bearerToken.trim()) {
-      setErrorMsg({ message: 'Paste a valid Bearer JWT issued by Core API.' });
-      return;
-    }
+  const handleVerifyInline = async () => {
     setErrorMsg(null);
-    setTokenLoading(true);
+    setLoading(true);
     try {
-      await signInWithBearerToken(bearerToken);
+      await verifyEmailOtp({ email: email.trim(), otp: otp.trim() });
     } catch (err) {
-      if (err instanceof Bell2BiteApiError) {
-        setErrorMsg({ message: err.message, requestId: err.requestId });
-      } else {
-        setErrorMsg({
-          message: err instanceof Error ? err.message : 'Invalid token.',
-        });
-      }
+      setErrorMsg(err instanceof Error ? err.message : 'Incorrect verification code.');
     } finally {
-      setTokenLoading(false);
+      setLoading(false);
     }
   };
 
-  const handleApplyServerUrl = async (targetUrl: string) => {
-    const validation = validateApiBaseUrl(targetUrl, APP_ENV);
-    if (!validation.valid) {
-      setHealthStatus(validation.reason ?? 'Invalid API URL');
-      return;
-    }
-    setApiBaseUrlOverride(targetUrl);
-    setCustomUrlInput(targetUrl);
-    setHealthStatus('Checking /health...');
+  const handleResend = async () => {
+    setErrorMsg(null);
     try {
-      const res = await apiClient.health.check();
-      setHealthStatus(`Connected: ${res.service ?? 'core-api'} (${res.status})`);
-    } catch (err) {
-      setHealthStatus(
-        err instanceof Error ? `Check failed: ${err.message}` : 'Health check failed'
+      const res = await resendOtp(email.trim(), 'signup_verify');
+      setNoteMsg(
+        res.preview_otp
+          ? `Fresh verification code: ${res.preview_otp}`
+          : 'We sent a fresh 6-digit code to your inbox.'
       );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not resend code.');
     }
   };
 
   return (
-    <ScreenContainer>
-      <View style={styles.hero}>
-        <View style={styles.brandBadge}>
-          <Ionicons name="restaurant" size={24} color={colors.inkInverse} />
+    <ScreenContainer scroll style={styles.screenBg}>
+      {/* Vibrant Campus Canopy Hero */}
+      <Animated.View entering={FadeInDown.duration(400)} style={styles.heroCanopy}>
+        <View style={styles.brandRow}>
+          <View style={styles.logoTile}>
+            <Ionicons name="notifications" size={24} color="#B6F542" />
+          </View>
+          <View>
+            <Text style={styles.brandName}>
+              BELL<Text style={{ color: '#FF5A1F' }}>2</Text>BITE
+            </Text>
+            <Text style={styles.brandTag}>CAMPUS BREAK DINING</Text>
+          </View>
         </View>
-        <Text style={styles.title}>Bell2Bite</Text>
-        <Text style={styles.subtitle}>
-          Schedule-aware campus dining, AfterClass Open Tables, and privacy-safe demand
-          pulse.
+
+        <Text style={styles.heroHeading}>
+          Eat fresh before your <Text style={{ color: '#B6F542' }}>next bell</Text> rings.
         </Text>
-        <View style={styles.metaRow}>
-          <StatusPill label={`Env: ${APP_ENV}`} tone="brand" compact />
-          <StatusPill label="SecureStore JWT" tone="info" compact />
+        <Text style={styles.heroSub}>
+          Meals synced to your class gaps plus live student meetup tables on the AfterClass campus map.
+        </Text>
+
+        <View style={styles.badgeRow}>
+          <View style={[styles.featureChip, { backgroundColor: 'rgba(182,245,66,0.2)' }]}>
+            <Ionicons name="flash" size={13} color="#B6F542" />
+            <Text style={[styles.featureChipText, { color: '#B6F542' }]}>Speed Picks</Text>
+          </View>
+          <View style={[styles.featureChip, { backgroundColor: 'rgba(255,184,0,0.2)' }]}>
+            <Ionicons name="map" size={13} color="#FFB800" />
+            <Text style={[styles.featureChipText, { color: '#FFB800' }]}>Live Map</Text>
+          </View>
+          <View style={[styles.featureChip, { backgroundColor: 'rgba(255,61,127,0.25)' }]}>
+            <Ionicons name="people" size={13} color="#FFFFFF" />
+            <Text style={[styles.featureChipText, { color: '#FFFFFF' }]}>AfterClass</Text>
+          </View>
         </View>
-      </View>
+      </Animated.View>
 
-      {sessionExpiredReason ? (
-        <ErrorBanner title="Session expired" message={sessionExpiredReason} />
-      ) : null}
-
-      {errorMsg ? (
-        <ErrorBanner
-          title="Sign-in failed"
-          message={errorMsg.message}
-          requestId={errorMsg.requestId}
-        />
-      ) : null}
-
-      {ALLOW_DEMO_AUTH ? (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Demo Accounts</Text>
-          <Text style={styles.sectionNote}>
-            Synthetic seeded accounts for end-to-end Core API / Mock API verification.
-          </Text>
-          {DEMO_CARDS.map((card) => (
-            <Card key={card.key} style={styles.demoCard}>
-              <View style={styles.demoHeader}>
-                <View style={styles.demoTitleBlock}>
-                  <Text style={styles.demoName}>{card.name}</Text>
-                  <StatusPill
-                    label={card.roleLabel}
-                    tone={card.key === 'canteen_partner' ? 'info' : 'neutral'}
-                    compact
-                  />
-                </View>
-                <Button
-                  label="Sign in"
-                  onPress={() => handleDemoLogin(card.key)}
-                  loading={loadingAccount === card.key}
-                  disabled={loadingAccount !== null && loadingAccount !== card.key}
-                  style={styles.demoBtn}
-                />
-              </View>
-              <Text style={styles.demoSummary}>{card.summary}</Text>
-            </Card>
-          ))}
+      {/* Glassmorphic Student Sign In Sheet */}
+      <Animated.View entering={FadeInUp.delay(80).duration(420)} style={styles.authCard}>
+        <View style={styles.cardHeader}>
+          <View>
+            <Text style={styles.cardTitle}>
+              {needsVerify ? 'Verify Your Email' : 'Student Sign In'}
+            </Text>
+            <Text style={styles.cardSub}>
+              {needsVerify
+                ? `Enter the 6-digit code sent to ${email}`
+                : 'Sign in with your campus account'}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => router.push('/(auth)/register')}
+            style={styles.joinPill}
+          >
+            <Text style={styles.joinPillText}>Join Free</Text>
+          </Pressable>
         </View>
-      ) : null}
 
-      <Card>
-        <Pressable
-          onPress={() => setShowJwtInput((v) => !v)}
-          style={styles.toggleRow}
-          accessibilityRole="button"
-        >
-          <Text style={styles.toggleTitle}>Sign in with Bearer JWT</Text>
-          <Ionicons
-            name={showJwtInput ? 'chevron-up' : 'chevron-down'}
-            size={18}
-            color={colors.inkSecondary}
-          />
-        </Pressable>
-        {showJwtInput ? (
-          <View style={styles.jwtBox}>
-            <TextField
-              label="Access Token"
-              value={bearerToken}
-              onChangeText={setBearerToken}
-              placeholder="Paste JWT issued by Core API"
-              autoCapitalize="none"
-              autoCorrect={false}
-              multiline
-              helperText="Stored encrypted in device SecureStore; never written to logs."
-            />
-            <Button
-              label="Verify & Continue"
-              onPress={handleJwtLogin}
-              loading={tokenLoading}
-              variant="secondary"
-            />
+        {errorMsg ? <ErrorBanner title="Sign In Issue" message={errorMsg} /> : null}
+        {noteMsg ? (
+          <View style={styles.noteBox}>
+            <Text style={styles.noteText}>{noteMsg}</Text>
           </View>
         ) : null}
-      </Card>
 
-      {canCustomizeServerUrl() ? (
-        <Card muted>
-          <Pressable
-            onPress={() => setShowDevServer((v) => !v)}
-            style={styles.toggleRow}
-            accessibilityRole="button"
-          >
-            <View style={styles.devTitleRow}>
-              <Ionicons name="server-outline" size={16} color={colors.inkSecondary} />
-              <Text style={styles.toggleTitle}>Developer API Target</Text>
-            </View>
-            <Text style={styles.endpointPreview} numberOfLines={1}>
-              {getEffectiveApiBaseUrl()}
-            </Text>
-          </Pressable>
+        {!needsVerify ? (
+          <View style={styles.formGap}>
+            <TextField
+              label="Email Address"
+              value={email}
+              onChangeText={setEmail}
+              placeholder="you@campus.edu"
+              keyboardType="email-address"
+              autoCapitalize="none"
+            />
+            <TextField
+              label="Password"
+              value={password}
+              onChangeText={setPassword}
+              placeholder="Enter password"
+              secureTextEntry
+            />
 
-          {showDevServer ? (
-            <View style={styles.devBox}>
-              <View style={styles.presetRow}>
-                <Chip
-                  label="Mock API (:4010)"
-                  selected={customUrlInput.includes(':4010')}
-                  onPress={() => void handleApplyServerUrl('http://localhost:4010')}
-                />
-                <Chip
-                  label="Core API (:4000)"
-                  selected={customUrlInput.includes(':4000')}
-                  onPress={() => void handleApplyServerUrl('http://localhost:4000')}
-                />
-              </View>
-              <TextField
-                label="Custom API Base URL"
-                value={customUrlInput}
-                onChangeText={setCustomUrlInput}
-                autoCapitalize="none"
-                autoCorrect={false}
-                placeholder="http://192.168.1.10:4000"
-                helperText="For a physical phone on Wi-Fi, use your PC LAN IP instead of localhost."
-              />
-              <Button
-                label="Save & Test Connection"
-                onPress={() => void handleApplyServerUrl(customUrlInput)}
-                variant="outline"
-              />
-              {healthStatus ? (
-                <Text style={styles.healthText}>{healthStatus}</Text>
-              ) : null}
-            </View>
-          ) : null}
-        </Card>
-      ) : null}
+            <Pressable
+              onPress={() => router.push('/(auth)/forgot-password')}
+              style={styles.forgotWrap}
+            >
+              <Text style={styles.forgotLink}>Forgot Password?</Text>
+            </Pressable>
+
+            <Button
+              label={loading ? 'Signing In...' : 'Sign In to Bell2Bite'}
+              loading={loading}
+              onPress={() => void handleLogin()}
+              style={styles.primaryBtn}
+            />
+
+            <Pressable
+              onPress={() => router.push('/(auth)/register')}
+              style={styles.registerPrompt}
+            >
+              <Text style={styles.registerPromptText}>
+                New student?{' '}
+                <Text style={{ color: '#FF5A1F', fontWeight: '800' }}>
+                  Create your free account
+                </Text>
+              </Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={styles.formGap}>
+            <TextField
+              label="6-Digit Verification Code"
+              value={otp}
+              onChangeText={(t) => setOtp(t.replace(/\D/g, '').slice(0, 6))}
+              placeholder="000000"
+              keyboardType="number-pad"
+            />
+            <Button
+              label={loading ? 'Verifying...' : 'Verify & Continue'}
+              loading={loading}
+              onPress={() => void handleVerifyInline()}
+              style={styles.primaryBtn}
+            />
+            <Button
+              label="Resend Verification Code"
+              variant="outline"
+              onPress={() => void handleResend()}
+            />
+          </View>
+        )}
+      </Animated.View>
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  hero: {
-    alignItems: 'center',
-    paddingTop: spacing.md,
-    gap: spacing.xs,
+  screenBg: {
+    backgroundColor: '#160B3B',
   },
-  brandBadge: {
-    width: 56,
-    height: 56,
-    borderRadius: radii.lg,
-    backgroundColor: colors.brandPrimary,
+  heroCanopy: {
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.lg,
+    gap: spacing.sm,
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  logoTile: {
+    width: 46,
+    height: 46,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1.5,
+    borderColor: '#B6F542',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.xxs,
   },
-  title: {
-    ...typography.display,
-    color: colors.inkPrimary,
+  brandName: {
+    fontSize: 21,
+    fontWeight: '900',
+    color: '#FFFFFF',
+    letterSpacing: 0.4,
   },
-  subtitle: {
-    ...typography.body,
-    color: colors.inkSecondary,
-    textAlign: 'center',
-    maxWidth: 340,
+  brandTag: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#B6F542',
+    letterSpacing: 1.4,
   },
-  metaRow: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-    marginTop: spacing.xxs,
+  heroHeading: {
+    fontSize: 28,
+    lineHeight: 34,
+    fontWeight: '900',
+    color: '#FFFFFF',
+    marginTop: spacing.xs,
   },
-  section: {
-    gap: spacing.sm,
-  },
-  sectionTitle: {
-    ...typography.h3,
-    color: colors.inkPrimary,
-  },
-  sectionNote: {
+  heroSub: {
     ...typography.caption,
-    color: colors.inkSecondary,
+    color: '#E2E8F0',
+    lineHeight: 19,
   },
-  demoCard: {
-    gap: spacing.xs,
-  },
-  demoHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  demoTitleBlock: {
-    flex: 1,
-    gap: 4,
-  },
-  demoName: {
-    ...typography.h3,
-    color: colors.inkPrimary,
-  },
-  demoBtn: {
-    minHeight: 40,
-    paddingHorizontal: spacing.md,
-  },
-  demoSummary: {
-    ...typography.caption,
-    color: colors.inkSecondary,
-  },
-  toggleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  toggleTitle: {
-    ...typography.bodySemibold,
-    color: colors.inkPrimary,
-  },
-  jwtBox: {
-    marginTop: spacing.sm,
-    gap: spacing.sm,
-  },
-  devTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  endpointPreview: {
-    ...typography.caption,
-    color: colors.inkMuted,
-    maxWidth: 160,
-  },
-  devBox: {
-    marginTop: spacing.sm,
-    gap: spacing.sm,
-  },
-  presetRow: {
+  badgeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.xs,
+    marginTop: spacing.xxs,
   },
-  healthText: {
+  featureChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
+  },
+  featureChipText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  authCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: radii.xl,
+    padding: spacing.lg,
+    gap: spacing.md,
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 20,
+    elevation: 6,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  cardTitle: {
+    ...typography.h2,
+    color: '#160B3B',
+  },
+  cardSub: {
+    ...typography.caption,
+    color: colors.inkSecondary,
+  },
+  joinPill: {
+    backgroundColor: '#160B3B',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: radii.pill,
+  },
+  joinPillText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#B6F542',
+  },
+  formGap: {
+    gap: spacing.sm,
+  },
+  forgotWrap: {
+    alignSelf: 'flex-end',
+  },
+  forgotLink: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#FF5A1F',
+  },
+  primaryBtn: {
+    backgroundColor: '#FF5A1F',
+    borderRadius: radii.md,
+  },
+  registerPrompt: {
+    alignItems: 'center',
+    paddingTop: spacing.xs,
+  },
+  registerPromptText: {
+    ...typography.caption,
+    color: colors.inkSecondary,
+  },
+  noteBox: {
+    backgroundColor: '#ECFDF5',
+    borderRadius: radii.sm,
+    padding: spacing.sm,
+  },
+  noteText: {
     ...typography.captionMedium,
-    color: colors.brandSecondary,
+    color: '#065F46',
   },
 });

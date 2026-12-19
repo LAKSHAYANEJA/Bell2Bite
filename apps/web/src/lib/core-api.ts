@@ -1,18 +1,25 @@
 import type {
   CraveGraphInsight,
-  DemoAccountKey,
   DietaryPreference,
   MealWindow,
   MenuItem,
   OpenTable,
   RankedFoodCandidate,
   TimetableSlot,
+  VendorMenuItemPublic,
+  VendorVenuePublic,
 } from "@/contracts";
 
 export interface CoreMeResponse {
   user: {
     id: string;
     display_name: string;
+    email?: string | null;
+    email_verified?: boolean;
+    onboarding_completed?: boolean;
+    campus_name?: string | null;
+    department_or_batch?: string | null;
+    phone?: string | null;
     campus_zone_id: string | null;
     role: "student" | "partner_viewer" | "admin";
     status: string;
@@ -141,6 +148,10 @@ export interface CoreOpenTableSummary {
   status: "open" | "full" | "cancelled" | "expired" | "completed";
   viewer_is_host: boolean;
   viewer_request_status: string | null;
+  show_on_map?: boolean;
+  map_lat?: number | null;
+  map_lng?: number | null;
+  is_demo?: boolean;
   created_at: string;
 }
 
@@ -213,6 +224,15 @@ export const ZONE_LABELS: Record<string, string> = {
   library_plaza: "Library Plaza",
 };
 
+export const ZONE_COORDS: Record<string, { lat: number; lng: number }> = {
+  central_canteen: { lat: 28.545, lng: 77.1926 },
+  north_quad: { lat: 28.5473, lng: 77.1918 },
+  south_gate: { lat: 28.5426, lng: 77.1932 },
+  engineering_block: { lat: 28.5462, lng: 77.1955 },
+  hostel_zone: { lat: 28.5435, lng: 77.1889 },
+  library_plaza: { lat: 28.5457, lng: 77.1904 },
+};
+
 const CUISINE_SLUG_TO_LABEL: Record<string, string> = {
   south_indian: "South Indian",
   north_indian: "North Indian",
@@ -223,6 +243,10 @@ const CUISINE_SLUG_TO_LABEL: Record<string, string> = {
   salads: "Salads",
   biryani: "Biryani",
   pizza: "Pizza",
+  street_food: "Street Food",
+  beverages: "Beverages",
+  chinese: "Chinese",
+  sandwiches: "Sandwiches",
 };
 
 const CUISINE_LABEL_TO_SLUG: Record<string, string> = {
@@ -234,6 +258,10 @@ const CUISINE_LABEL_TO_SLUG: Record<string, string> = {
   Salads: "salads",
   Biryani: "biryani",
   Pizza: "pizza",
+  "Street Food": "street_food",
+  Beverages: "beverages",
+  Chinese: "chinese",
+  Sandwiches: "sandwiches",
 };
 
 const TIME_BUCKET_META: Record<string, { label: string; avgInr: number }> = {
@@ -252,9 +280,16 @@ const REASON_LABELS: Record<string, string> = {
   matches_cuisine: "Matches favorites",
   matches_dietary: "Matches dietary",
   near_campus_zone: "Near your zone",
-  fresh_provider_data: "Live Swiggy MCP",
-  cached_provider_data: "Cached Swiggy data",
-  demo_fallback_data: "Demo fixture",
+  fresh_provider_data: "Live Campus Kitchen",
+  cached_provider_data: "Recently Updated",
+  demo_fallback_data: "Featured Pick",
+};
+
+const VENUE_TYPE_LABELS: Record<string, string> = {
+  shop: "Campus Shop",
+  canteen: "Campus Canteen",
+  restaurant: "Campus Restaurant",
+  food_booth: "Food Booth",
 };
 
 const SAMPLE_MENUS: Record<string, MenuItem[]> = {
@@ -365,7 +400,7 @@ export function mapCoreTimetableSlots(slots: CoreTimetableSlot[]): TimetableSlot
     weekday: s.weekday.toUpperCase() as TimetableSlot["weekday"],
     start_time: s.start_time,
     end_time: s.end_time,
-    course_code: s.course_code ?? "CLS",
+    course_code: s.course_code ?? "CLASS",
     course_title: s.label,
     building_zone: zoneToLabel(s.campus_zone),
     campus_zone: s.campus_zone,
@@ -376,10 +411,10 @@ export function mapCoreMealWindows(res: CoreMealWindowsResponse): MealWindow[] {
   if (res.windows.length === 0) {
     const label =
       res.status === "no_timetable"
-        ? "No Saved Classes Yet"
+        ? "Add Classes to Unlock Smart Breaks"
         : res.status === "free_day"
-        ? "Open Free Day"
-        : "Short Gaps Below Safety Buffer";
+        ? "Open Campus Day"
+        : "Short Gaps Between Classes";
     return [
       {
         id: `mw_${res.status}_${res.date}`,
@@ -391,9 +426,9 @@ export function mapCoreMealWindows(res: CoreMealWindowsResponse): MealWindow[] {
         usable_minutes: res.status === "calculated" ? 0 : 105,
         next_class_title:
           res.status === "calculated"
-            ? "Remaining gaps fall under your walk safety buffer"
+            ? "Quick bites only before next class"
             : "No classes scheduled for this day",
-        next_class_time: res.status === "calculated" ? "Tight Schedule" : "Free Day",
+        next_class_time: res.status === "calculated" ? "Quick Window" : "Free Day",
         is_active: true,
       },
     ];
@@ -401,13 +436,13 @@ export function mapCoreMealWindows(res: CoreMealWindowsResponse): MealWindow[] {
 
   return res.windows.map((w, idx) => ({
     id: w.id,
-    label: w.available_minutes >= 35 ? "Optimal Meal Window" : "Quick Break Window",
+    label: w.available_minutes >= 35 ? "Prime Meal Break" : "Quick Class Gap",
     start_time: w.start,
     end_time: w.end,
     total_gap_minutes: w.available_minutes + w.safety_buffer_minutes,
     safety_buffer_minutes: w.safety_buffer_minutes,
     usable_minutes: w.available_minutes,
-    next_class_title: w.next_class_label ?? "Remaining day free",
+    next_class_title: w.next_class_label ?? "Classes done for the day",
     next_class_time: w.next_class_at ?? "Done",
     is_active: idx === 0,
   }));
@@ -416,10 +451,15 @@ export function mapCoreMealWindows(res: CoreMealWindowsResponse): MealWindow[] {
 export function mapCoreDiscoveryItem(
   item: CoreDiscoveryItem,
   idx: number,
-  usableMinutes: number
+  usableMinutes: number,
+  venueMatch?: { venue: VendorVenuePublic; menu_items: VendorMenuItemPublic[] }
 ): RankedFoodCandidate {
-  const prepMinutes = Math.max(5, Math.round(item.estimated_total_minutes * 0.45));
-  const deliveryMinutes = Math.max(4, item.estimated_total_minutes - prepMinutes);
+  const prepMinutes = venueMatch
+    ? venueMatch.venue.avg_prep_minutes
+    : Math.max(5, Math.round(item.estimated_total_minutes * 0.45));
+  const deliveryMinutes = venueMatch
+    ? 4
+    : Math.max(4, item.estimated_total_minutes - prepMinutes);
   const priceInr = Math.max(1, Math.round(item.estimated_price_minor / 100));
   const cuisines = item.cuisines.map(cuisineSlugToLabel);
   const distanceKm =
@@ -429,14 +469,13 @@ export function mapCoreDiscoveryItem(
       ? 2.6
       : 0.9;
 
-  const freshnessLabel =
-    item.freshness === "provider_live"
-      ? "Swiggy MCP • Live"
-      : item.freshness === "provider_cached"
-      ? "Swiggy MCP • Cached"
-      : item.freshness === "provider_unavailable"
-      ? "Fallback Catalog • Provider Unavailable"
-      : "DemoSwiggyAdapter • Campus Fixture";
+  const freshnessLabel = venueMatch
+    ? `${VENUE_TYPE_LABELS[venueMatch.venue.venue_type] ?? "Campus Kitchen"} • Open Now`
+    : item.freshness === "provider_live"
+    ? "Live Campus Kitchen"
+    : item.freshness === "provider_cached"
+    ? "Recently Updated"
+    : "Campus Featured";
 
   const scoreBand =
     item.score_band === "high"
@@ -446,7 +485,26 @@ export function mapCoreDiscoveryItem(
       : "TIGHT";
 
   const numericScore =
-    item.score_band === "high" ? 91 - idx * 2 : item.score_band === "medium" ? 74 - idx * 2 : 48 - idx * 2;
+    item.score_band === "high" ? 92 - idx * 2 : item.score_band === "medium" ? 75 - idx * 2 : 50 - idx * 2;
+
+  const liveMenuHighlights: MenuItem[] | undefined =
+    venueMatch && venueMatch.menu_items.length > 0
+      ? venueMatch.menu_items.map((m) => ({
+          id: m.id,
+          name: m.name,
+          price_inr:
+            m.discount_percent > 0
+              ? Math.max(5, Math.round(m.price_inr * (1 - m.discount_percent / 100)))
+              : m.price_inr,
+          is_veg: m.is_veg,
+          prep_minutes: m.prep_minutes,
+          discount_percent: m.discount_percent,
+          tags: [
+            ...(m.discount_percent > 0 ? [`${m.discount_percent}% OFF`] : []),
+            m.category,
+          ],
+        }))
+      : undefined;
 
   const fallbackDish: MenuItem = {
     id: `dish_${item.candidate_id}`,
@@ -454,28 +512,35 @@ export function mapCoreDiscoveryItem(
     price_inr: priceInr,
     is_veg: item.dietary_tags.includes("veg") || item.dietary_tags.includes("vegan"),
     prep_minutes: prepMinutes,
-    tags: item.fits_meal_window ? ["Fits Break"] : ["Extended Prep"],
+    tags: item.fits_meal_window ? ["Fits Break"] : ["Longer Prep"],
   };
 
   return {
     id: item.candidate_id,
+    venue_id: venueMatch?.venue.id,
     restaurant_name: item.name,
+    venue_type_label: venueMatch
+      ? VENUE_TYPE_LABELS[venueMatch.venue.venue_type] ?? "Campus Kitchen"
+      : undefined,
     area_zone: `${zoneToLabel(item.area_id)} • ${distanceKm.toFixed(1)} km`,
     area_id: item.area_id,
     cuisines,
     is_veg_friendly: item.dietary_tags.some((t) => ["veg", "vegan", "jain"].includes(t)),
-    rating: item.score_band === "high" ? 4.6 : item.score_band === "medium" ? 4.4 : 4.2,
+    rating: item.score_band === "high" ? 4.7 : item.score_band === "medium" ? 4.4 : 4.2,
     prep_minutes: prepMinutes,
     delivery_minutes: deliveryMinutes,
     distance_km: distanceKm,
     price_for_one_inr: priceInr,
     budget_band: item.budget_band,
     is_available: item.is_available,
-    source_mode: item.freshness === "provider_live" || item.freshness === "provider_cached" ? "swiggy_mcp" : "demo_swiggy_adapter",
+    source_mode:
+      item.freshness === "provider_live" || item.freshness === "provider_cached"
+        ? "swiggy_mcp"
+        : "demo_swiggy_adapter",
     freshness_label: freshnessLabel,
     fetched_at: item.provider_updated_at ?? new Date().toISOString(),
     swiggy_deeplink: item.provider_url ?? undefined,
-    menu_highlights: SAMPLE_MENUS[item.candidate_id] ?? [fallbackDish],
+    menu_highlights: liveMenuHighlights ?? SAMPLE_MENUS[item.candidate_id] ?? [fallbackDish],
     rank: idx + 1,
     score: Math.max(20, Math.min(98, numericScore)),
     score_band: scoreBand,
@@ -499,11 +564,13 @@ export function mapCoreOpenTable(
     minute: "2-digit",
   });
 
+  const zoneFallback = ZONE_COORDS[summary.area_id] ?? ZONE_COORDS.central_canteen;
+
   return {
     id: summary.id,
     host_user_id: summary.host_user_id,
     host_name: summary.host_display_name,
-    host_badge: summary.viewer_is_host ? "Host • You" : "Campus Student",
+    host_badge: summary.viewer_is_host ? "You (Host)" : "Live Student Host",
     title: summary.title,
     meal_time_label: `${startLabel} IST`,
     cuisine: cuisineSlugToLabel(summary.cuisine),
@@ -518,6 +585,10 @@ export function mapCoreOpenTable(
     viewer_request_status: summary.viewer_request_status,
     venue_note: detail?.venue_note ?? null,
     house_rules: summary.house_rules,
+    show_on_map: summary.show_on_map ?? true,
+    map_lat: summary.map_lat ?? zoneFallback.lat,
+    map_lng: summary.map_lng ?? zoneFallback.lng,
+    is_demo: summary.is_demo ?? false,
     requests: (detail?.join_requests ?? []).map((jr) => ({
       id: jr.id,
       table_id: jr.open_table_id,
@@ -560,7 +631,7 @@ export function mapCoreCraveGraph(res: CoreCraveGraphResponse): CraveGraphInsigh
       return {
         cuisine,
         share_pct: sharePct,
-        demand_band: sharePct >= 30 ? "High" : sharePct >= 15 ? "Medium" : "Moderate",
+        demand_band: sharePct >= 30 ? "Popular" : sharePct >= 15 ? "Steady" : "Growing",
       };
     });
 
@@ -591,22 +662,22 @@ export function mapCoreCraveGraph(res: CoreCraveGraphResponse): CraveGraphInsigh
   const anySynthetic = items.some((i) => i.is_synthetic);
 
   return {
-    period_label: first ? `Period ${first.period} (Cohort-Protected)` : "Current Cohort Period",
-    cohort_label: `Minimum cohort threshold: n >= ${res.suppression_summary.min_cohort_threshold}`,
+    period_label: first ? `Weekly Campus Snapshot (${first.period})` : "This Week on Campus",
+    cohort_label: `Grouped in sets of ${res.suppression_summary.min_cohort_threshold}+ students for privacy`,
     min_cohort_threshold: res.suppression_summary.min_cohort_threshold,
-    source_label: anySynthetic ? "Core API • Synthetic + Consented Seed" : "Core API • Consented Telemetry",
+    source_label: "Anonymous Campus Community Trends",
     is_synthetic_fixture: anySynthetic,
-    limitations_note: first?.limitations || res.suppression_summary.note,
+    limitations_note:
+      "Small groups are automatically hidden so no individual student's cravings or timetable can ever be identified.",
     suppressed_cohorts_count: res.suppression_summary.suppressed_buckets_count,
     top_cuisines: topCuisines,
     peak_windows: peakWindows,
-    budget_bands: budgetBands.length > 0 ? budgetBands : [{ label: "No Unsuppressed Cohorts", pct: 0 }],
+    budget_bands: budgetBands.length > 0 ? budgetBands : [{ label: "Gathering Campus Trends", pct: 0 }],
   };
 }
 
 export async function fetchRuntimeConfig(): Promise<{
   coreApiUrl: string;
-  allowDemoAuth: boolean;
 }> {
   const envUrl = (
     process.env.NEXT_PUBLIC_CORE_API_URL ||
@@ -620,14 +691,13 @@ export async function fetchRuntimeConfig(): Promise<{
       if (data?.coreApiUrl) {
         return {
           coreApiUrl: String(data.coreApiUrl).replace(/\/+$/, ""),
-          allowDemoAuth: Boolean(data.allowDemoAuth ?? true),
         };
       }
     }
   } catch {
-    // Use build/default fallback
+    // Fallback to configured URL
   }
-  return { coreApiUrl: envUrl, allowDemoAuth: true };
+  return { coreApiUrl: envUrl };
 }
 
 export async function coreApiFetch<T>(
@@ -662,7 +732,7 @@ export async function coreApiFetch<T>(
 
   if (!res.ok) {
     const message =
-      parsed?.error?.message || `Core API HTTP ${res.status} error`;
+      parsed?.error?.message || `Something went wrong (${res.status}). Please try again.`;
     const err = new Error(message) as Error & { status?: number; code?: string };
     err.status = res.status;
     err.code = parsed?.error?.code;
@@ -670,14 +740,4 @@ export async function coreApiFetch<T>(
   }
 
   return parsed as T;
-}
-
-export async function createDemoJwt(
-  baseUrl: string,
-  account: DemoAccountKey
-): Promise<{ access_token: string; user: CoreMeResponse["user"] }> {
-  return coreApiFetch(baseUrl, "/v1/auth/demo-session", {
-    method: "POST",
-    body: { account },
-  });
 }

@@ -1,4 +1,5 @@
 import {
+  AREA_COORDS,
   AREA_LABELS,
 } from './constants.js';
 import {
@@ -42,6 +43,7 @@ export interface ListOpenTablesFilters {
   radius_km?: number;
   min_seats?: number;
   include_full?: boolean;
+  real_only?: boolean;
   limit: number;
   offset: number;
 }
@@ -67,6 +69,9 @@ export async function listOpenTables(
          OR (b.blocker_user_id = t.host_user_id AND b.blocked_user_id = $1)
     )`,
   ];
+  if (filters.real_only) {
+    conditions.push(`COALESCE(t.is_demo, false) = false AND COALESCE(u.is_demo, false) = false AND u.auth_subject NOT LIKE 'demo:%'`);
+  }
   const params: unknown[] = [viewerId];
   let idx = 2;
 
@@ -116,7 +121,7 @@ export async function listOpenTables(
   const whereSql = conditions.join(' AND ');
 
   const countRes = await db.query<{ total: number }>(
-    `SELECT COUNT(*)::int AS total FROM open_tables t WHERE ${whereSql}`,
+    `SELECT COUNT(*)::int AS total FROM open_tables t JOIN users u ON u.id = t.host_user_id WHERE ${whereSql}`,
     params
   );
   const total = countRes.rows[0]?.total ?? 0;
@@ -130,7 +135,8 @@ export async function listOpenTables(
       t.id, t.title, t.host_user_id, u.display_name AS host_display_name,
       t.start_at, t.end_at, t.expires_at, t.area_id, t.area_label,
       t.cuisine, t.budget_band, t.capacity, t.accepted_guest_count,
-      t.visibility, t.house_rules, t.venue_note, t.status, t.created_at,
+      t.visibility, t.house_rules, t.venue_note, t.status,
+      t.show_on_map, t.map_lat, t.map_lng, t.is_demo, t.created_at,
       jr.status AS viewer_request_status
     FROM open_tables t
     JOIN users u ON u.id = t.host_user_id
@@ -173,7 +179,8 @@ export async function getOpenTableDetail(
       t.id, t.title, t.host_user_id, u.display_name AS host_display_name,
       t.start_at, t.end_at, t.expires_at, t.area_id, t.area_label,
       t.cuisine, t.budget_band, t.capacity, t.accepted_guest_count,
-      t.visibility, t.house_rules, t.venue_note, t.status, t.created_at
+      t.visibility, t.house_rules, t.venue_note, t.status,
+      t.show_on_map, t.map_lat, t.map_lng, t.is_demo, t.created_at
     FROM open_tables t
     JOIN users u ON u.id = t.host_user_id
     WHERE t.id = $1
@@ -237,15 +244,28 @@ export async function createOpenTable(
     anchor.getTime() + config.OPEN_TABLE_EXPIRY_GRACE_HOURS * 3600 * 1000
   );
 
+  const defaultCoord = AREA_COORDS[input.area_id] ?? AREA_COORDS.central_canteen;
+  const showOnMap = input.show_on_map ?? true;
+  const mapLat = showOnMap ? (input.map_lat ?? defaultCoord.lat) : null;
+  const mapLng = showOnMap ? (input.map_lng ?? defaultCoord.lng) : null;
+
   const tableId = await db.withTransaction(async (client) => {
+    const hostInfo = await client.query<{ is_demo: boolean }>(
+      `SELECT COALESCE(is_demo, false) OR auth_subject LIKE 'demo:%' AS is_demo FROM users WHERE id = $1`,
+      [hostUserId]
+    );
+    const hostIsDemo = hostInfo.rows[0]?.is_demo ?? false;
+
     const res = await client.query<{ id: string }>(
       `
       INSERT INTO open_tables (
         host_user_id, title, start_at, end_at, expires_at, area_id, area_label,
-        cuisine, budget_band, capacity, visibility, house_rules, venue_note, status
+        cuisine, budget_band, capacity, visibility, house_rules, venue_note, status,
+        show_on_map, map_lat, map_lng, is_demo
       ) VALUES (
         $1, $2, $3::timestamptz, $4::timestamptz, $5::timestamptz, $6, $7,
-        $8, $9::budget_band, $10, $11::open_table_visibility, $12, $13, 'open'
+        $8, $9::budget_band, $10, $11::open_table_visibility, $12, $13, 'open',
+        $14, $15, $16, $17
       )
       RETURNING id
     `,
@@ -263,6 +283,10 @@ export async function createOpenTable(
         input.visibility,
         input.house_rules ?? null,
         input.venue_note ?? null,
+        showOnMap,
+        mapLat,
+        mapLng,
+        hostIsDemo,
       ]
     );
 

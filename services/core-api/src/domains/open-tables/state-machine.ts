@@ -27,6 +27,10 @@ export interface OpenTableRecord {
   house_rules: string | null;
   venue_note: string | null;
   status: OpenTableStatus;
+  show_on_map?: boolean;
+  map_lat?: number | null;
+  map_lng?: number | null;
+  is_demo?: boolean;
   created_at: Date;
 }
 
@@ -247,6 +251,10 @@ export function projectOpenTableSummary(
     status: table.status,
     viewer_is_host: table.host_user_id === viewerId,
     viewer_request_status: viewerRequestStatus,
+    ...(table.show_on_map !== undefined ? { show_on_map: table.show_on_map } : {}),
+    ...(table.map_lat !== undefined ? { map_lat: table.map_lat } : {}),
+    ...(table.map_lng !== undefined ? { map_lng: table.map_lng } : {}),
+    ...(table.is_demo !== undefined ? { is_demo: table.is_demo } : {}),
     created_at: table.created_at.toISOString(),
   };
 }

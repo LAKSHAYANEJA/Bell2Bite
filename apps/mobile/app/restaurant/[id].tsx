@@ -27,6 +27,7 @@ import { useAnalyticsCapture } from '../../src/hooks/useAnalyticsCapture';
 import {
   useDiscoveryQuery,
   useMeQuery,
+  usePlaceOrderMutation,
 } from '../../src/hooks/useBell2BiteQueries';
 import { useNetworkStatus } from '../../src/hooks/useNetworkStatus';
 
@@ -43,6 +44,7 @@ export default function RestaurantDetailScreen() {
     date: params.date,
     window_id: params.window_id || undefined,
   });
+  const placeOrderMutation = usePlaceOrderMutation();
   const { captureEvent } = useAnalyticsCapture(meQuery.data);
   const [handoffNote, setHandoffNote] = useState<string | null>(null);
   const [submittingIntent, setSubmittingIntent] = useState(false);
@@ -111,28 +113,42 @@ export default function RestaurantDetailScreen() {
     }
   };
 
-  const handleRecordIntent = async () => {
+  const handlePlacePickupOrder = async () => {
     setSubmittingIntent(true);
     try {
-      const res = await captureEvent({
+      const priceInr = Math.max(10, Math.round(item.estimated_price_minor / 100));
+      const venueUuid = item.candidate_id.startsWith('vendor_')
+        ? item.candidate_id.slice('vendor_'.length)
+        : null;
+      const created = await placeOrderMutation.mutateAsync({
+        venue_id: venueUuid,
+        venue_name: item.name,
+        items: [
+          {
+            item_id: item.candidate_id,
+            name: `${formatSlugLabel(item.cuisines[0] ?? 'campus')} Break Meal`,
+            qty: 1,
+            unit_price_inr: priceInr,
+          },
+        ],
+        total_inr: priceInr,
+        pickup_window_label: mealWindow
+          ? `${mealWindow.start} – ${mealWindow.end}`
+          : 'Next Break',
+      });
+      void captureEvent({
         event_type: 'dining_intent_completed',
         coarse_area: item.area_id,
         cuisine: item.cuisines[0] ?? 'unspecified',
         budget_band: item.budget_band,
       });
-      if (res && res.recorded) {
-        setHandoffNote(
-          `Coarse dining intent recorded for CRAVEGRAPH (${res.time_bucket ?? 'current_window'}, ${formatCampusZone(res.coarse_area)}). No real Swiggy order was placed.`
-        );
-      } else if (res && res.reason === 'analytics_consent_not_granted') {
-        setHandoffNote(
-          'Analytics consent is currently OFF — your dining choice stayed completely private on your device.'
-        );
-      } else {
-        setHandoffNote(
-          'Could not reach Core API right now; no order was placed.'
-        );
-      }
+      setHandoffNote(
+        `Pickup order confirmed! Show code ${created.pickup_code} at ${item.name}.`
+      );
+    } catch (err) {
+      setHandoffNote(
+        err instanceof Error ? err.message : 'Unable to send pickup order right now.'
+      );
     } finally {
       setSubmittingIntent(false);
     }
@@ -221,28 +237,26 @@ export default function RestaurantDetailScreen() {
       </Card>
 
       <Card muted style={styles.handoffCard}>
-        <Text style={styles.cardTitle}>Order & Social Handoff</Text>
+        <Text style={styles.cardTitle}>Order &amp; Meetup Options</Text>
         <Text style={styles.disclosure}>
-          {hasLiveProviderLink
-            ? 'Live provider link available. Completing checkout happens externally; Bell2Bite never fakes an order confirmation.'
-            : `${freshnessMeta.detail} Data updated: ${
-                item.provider_updated_at
-                  ? formatIsoDateTimeShort(item.provider_updated_at)
-                  : 'fixture baseline'
-              }.`}
+          {`${freshnessMeta.detail} Updated ${
+            item.provider_updated_at
+              ? formatIsoDateTimeShort(item.provider_updated_at)
+              : 'recently'
+          }.`}
         </Text>
 
         {hasLiveProviderLink ? (
           <Button
-            label="Continue to External Provider"
+            label="Order Now"
             onPress={() => void handleOpenExternalProvider()}
           />
         ) : (
           <Button
-            label="Record Dining Intent (Demo Handoff)"
-            onPress={() => void handleRecordIntent()}
+            label="Confirm Break Pickup Order"
+            onPress={() => void handlePlacePickupOrder()}
             loading={submittingIntent}
-            variant="secondary"
+            style={{ backgroundColor: '#FF5A1F' }}
           />
         )}
 

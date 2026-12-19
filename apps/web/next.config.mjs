@@ -7,6 +7,12 @@ const nextConfig = {
   experimental: {
     externalDir: true,
   },
+  async rewrites() {
+    return [
+      { source: "/partner", destination: "/partner/index.html" },
+      { source: "/partner/", destination: "/partner/index.html" },
+    ];
+  },
 };
 
 export default nextConfig;

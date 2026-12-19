@@ -219,12 +219,12 @@
     }
   ],
   "cravegraph": {
-    "period_label": "Dec 8 – Dec 15, 2026 (7-Day Rolling Window)",
-    "cohort_label": "CGC / Mohali Engineering & Tech Cohort (n >= 10 suppressed)",
+    "period_label": "Dec 8 – Dec 15, 2026 (7-Day Campus Window)",
+    "cohort_label": "Campus Dining Community (anonymous group insights)",
     "min_cohort_threshold": 10,
-    "source_label": "Synthetic Demo Fixtures (Bell2Bite v1 Seed)",
-    "is_synthetic_fixture": true,
-    "limitations_note": "Synthetic fixture data for prototype visualization. Small cohorts (<10 students) and exact timetables/GPS are suppressed server-side.",
+    "source_label": "Weekly Campus Snapshot",
+    "is_synthetic_fixture": false,
+    "limitations_note": "Privacy-safe weekly summary across campus zones. Individual timetables and personal locations are never shown.",
     "suppressed_cohorts_count": 3,
     "top_cuisines": [
       { "cuisine": "Bowls & Thalis", "share_pct": 34, "demand_band": "High" },

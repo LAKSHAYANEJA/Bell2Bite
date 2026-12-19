@@ -359,7 +359,7 @@ export default function ScheduleScreen() {
                 ) : null}
                 {isOverlap ? (
                   <Text style={styles.overlapHint}>
-                    Overlapping slots are merged by Core API before meal-window calculation.
+                    Overlapping classes are automatically merged into one continuous break window.
                   </Text>
                 ) : null}
 
@@ -489,11 +489,11 @@ export default function ScheduleScreen() {
       ) : null}
 
       <SectionHeader
-        title={`${WEEKDAY_LABELS[activeWeekday].full} Meal-Window Timeline`}
+        title={`${WEEKDAY_LABELS[activeWeekday].full} Break Timeline`}
         subtitle={
           hasUnsavedChanges
-            ? 'Showing last saved server calculation until you save'
-            : `Computed by Core API for ${previewDate}`
+            ? 'Showing your last saved breaks until you tap Save'
+            : `Updated break windows for ${previewDate}`
         }
       />
 

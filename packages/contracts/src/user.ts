@@ -50,6 +50,12 @@ export type ConsentState = z.infer<typeof ConsentStateSchema>;
 export const UserProfileSchema = z.object({
   id: z.string().uuid(),
   display_name: z.string().min(2).max(60),
+  email: z.string().email().nullable().optional(),
+  email_verified: z.boolean().optional(),
+  onboarding_completed: z.boolean().optional(),
+  campus_name: z.string().nullable().optional(),
+  department_or_batch: z.string().nullable().optional(),
+  phone: z.string().nullable().optional(),
   campus_zone_id: CampusZoneEnum.nullable(),
   role: UserRoleEnum,
   status: UserStatusEnum,

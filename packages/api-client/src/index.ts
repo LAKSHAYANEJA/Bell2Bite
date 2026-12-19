@@ -4,9 +4,13 @@ import {
   ApiErrorResponseSchema,
   AssistantInterpretRequestSchema,
   AssistantInterpretResponseSchema,
+  AuthSessionResponseSchema,
   BlockEntrySchema,
+  CampusOrderSchema,
+  CompleteOnboardingRequestSchema,
   CraveGraphInsightsResponseSchema,
   CreateBlockRequestSchema,
+  CreateCampusOrderRequestSchema,
   CreateJoinRequestSchema,
   CreateOpenTableRequestSchema,
   CreateReportRequestSchema,
@@ -16,29 +20,50 @@ import {
   DiscoveryRestaurantsResponseSchema,
   EventIngestResponseSchema,
   FoodInteractionEventInputSchema,
+  ForgotPasswordRequestSchema,
+  InviteVendorStaffRequestSchema,
   JoinRequestSchema,
+  LoginPasswordRequestSchema,
   MealWindowsResponseSchema,
   MeResponseSchema,
   OpenTableDetailSchema,
   OpenTableListResponseSchema,
   PutTimetableRequestSchema,
+  RegisterAccountRequestSchema,
+  RegisterAccountResponseSchema,
+  ResendOtpRequestSchema,
+  ResetPasswordWithOtpRequestSchema,
   TimetableResponseSchema,
+  UpdateCampusOrderStatusRequestSchema,
   UpdateConsentRequestSchema,
   UpdatePreferencesRequestSchema,
+  UpsertVendorMenuItemRequestSchema,
+  UpsertVendorVenueRequestSchema,
+  VendorDashboardResponseSchema,
+  VendorMenuItemSchema,
+  VendorStaffMemberSchema,
+  VendorVenueSchema,
+  VerifyEmailOtpRequestSchema,
   type AssistantInterpretRequest,
   type BudgetBand,
   type CampusZone,
+  type CompleteOnboardingRequest,
   type CreateOpenTableRequest,
   type DemoAccountKey,
   type ErrorCode,
   type FoodInteractionEventInput,
+  type ForgotPasswordRequest,
   type JoinRequestDecision,
+  type LoginPasswordRequest,
   type PutTimetableRequest,
+  type RegisterAccountRequest,
   type ReportReasonCode,
   type ReportTargetType,
+  type ResetPasswordWithOtpRequest,
   type TimeBucket,
   type UpdateConsentRequest,
   type UpdatePreferencesRequest,
+  type VerifyEmailOtpRequest,
 } from '@bell2bite/contracts';
 
 export type ClientErrorCode =
@@ -108,6 +133,7 @@ export interface OpenTablesListParams {
   radius_km?: number;
   min_seats?: number;
   include_full?: boolean;
+  real_only?: boolean;
   limit?: number;
   offset?: number;
 }
@@ -320,6 +346,93 @@ export function createBell2BiteClient(config: ApiClientConfig) {
           schema: DemoSessionResponseSchema,
         });
       },
+      register: (input: RegisterAccountRequest) => {
+        const payload = RegisterAccountRequestSchema.parse(input);
+        return request({
+          method: 'POST',
+          path: '/v1/auth/register',
+          body: payload,
+          auth: false,
+          schema: RegisterAccountResponseSchema,
+        });
+      },
+      resendOtp: (input: { email: string; purpose: 'signup_verify' | 'password_reset' | 'vendor_verify' }) => {
+        const payload = ResendOtpRequestSchema.parse(input);
+        return request({
+          method: 'POST',
+          path: '/v1/auth/resend-otp',
+          body: payload,
+          auth: false,
+          schema: RegisterAccountResponseSchema,
+        });
+      },
+      verifyEmailOtp: (input: VerifyEmailOtpRequest) => {
+        const payload = VerifyEmailOtpRequestSchema.parse(input);
+        return request({
+          method: 'POST',
+          path: '/v1/auth/verify-email',
+          body: payload,
+          auth: false,
+          schema: AuthSessionResponseSchema,
+        });
+      },
+      login: (input: LoginPasswordRequest) => {
+        const payload = LoginPasswordRequestSchema.parse(input);
+        return request({
+          method: 'POST',
+          path: '/v1/auth/login',
+          body: payload,
+          auth: false,
+          schema: AuthSessionResponseSchema,
+        });
+      },
+      forgotPassword: (input: ForgotPasswordRequest) => {
+        const payload = ForgotPasswordRequestSchema.parse(input);
+        return request({
+          method: 'POST',
+          path: '/v1/auth/forgot-password',
+          body: payload,
+          auth: false,
+          schema: RegisterAccountResponseSchema,
+        });
+      },
+      resetPassword: (input: ResetPasswordWithOtpRequest) => {
+        const payload = ResetPasswordWithOtpRequestSchema.parse(input);
+        return request({
+          method: 'POST',
+          path: '/v1/auth/reset-password',
+          body: payload,
+          auth: false,
+          schema: AuthSessionResponseSchema,
+        });
+      },
+      completeOnboarding: (input: CompleteOnboardingRequest) => {
+        const payload = CompleteOnboardingRequestSchema.parse(input);
+        return request({
+          method: 'POST',
+          path: '/v1/me/onboarding',
+          body: payload,
+          schema: MeResponseSchema,
+        });
+      },
+    },
+
+    orders: {
+      listMine: () =>
+        request({
+          method: 'GET',
+          path: '/v1/orders/me',
+          schema: z.object({ items: z.array(CampusOrderSchema) }),
+        }),
+      place: (input: z.infer<typeof CreateCampusOrderRequestSchema>) => {
+        const payload = CreateCampusOrderRequestSchema.parse(input);
+        return request({
+          method: 'POST',
+          path: '/v1/orders',
+          body: payload,
+          schema: CampusOrderSchema,
+        });
+      },
     },
 
     me: {
@@ -384,6 +497,20 @@ export function createBell2BiteClient(config: ApiClientConfig) {
           path: '/v1/discovery/restaurants',
           query: params as Record<string, unknown> | undefined,
           schema: DiscoveryRestaurantsResponseSchema,
+        }),
+      getVenues: () =>
+        request({
+          method: 'GET',
+          path: '/v1/venues',
+          auth: false,
+          schema: z.object({
+            items: z.array(
+              z.object({
+                venue: VendorVenueSchema,
+                menu_items: z.array(VendorMenuItemSchema),
+              })
+            ),
+          }),
         }),
     },
 
@@ -507,6 +634,74 @@ export function createBell2BiteClient(config: ApiClientConfig) {
           path: '/v1/cravegraph/insights',
           query: params as Record<string, unknown> | undefined,
           schema: CraveGraphInsightsResponseSchema,
+        }),
+    },
+
+    vendor: {
+      dashboard: () =>
+        request({
+          method: 'GET',
+          path: '/v1/vendor/dashboard',
+          schema: VendorDashboardResponseSchema,
+        }),
+      upsertVenue: (input: z.infer<typeof UpsertVendorVenueRequestSchema>) => {
+        const payload = UpsertVendorVenueRequestSchema.parse(input);
+        return request({
+          method: 'PUT',
+          path: '/v1/vendor/venue',
+          body: payload,
+          schema: VendorVenueSchema,
+        });
+      },
+      createMenuItem: (input: z.infer<typeof UpsertVendorMenuItemRequestSchema>) => {
+        const payload = UpsertVendorMenuItemRequestSchema.parse(input);
+        return request({
+          method: 'POST',
+          path: '/v1/vendor/menu-items',
+          body: payload,
+          schema: VendorMenuItemSchema,
+        });
+      },
+      updateMenuItem: (
+        itemId: string,
+        input: Partial<z.infer<typeof UpsertVendorMenuItemRequestSchema>>
+      ) =>
+        request({
+          method: 'PATCH',
+          path: `/v1/vendor/menu-items/${encodeURIComponent(itemId)}`,
+          body: input,
+          schema: VendorMenuItemSchema,
+        }),
+      deleteMenuItem: (itemId: string) =>
+        request<void>({
+          method: 'DELETE',
+          path: `/v1/vendor/menu-items/${encodeURIComponent(itemId)}`,
+        }),
+      updateOrderStatus: (
+        orderId: string,
+        input: z.infer<typeof UpdateCampusOrderStatusRequestSchema>
+      ) => {
+        const payload = UpdateCampusOrderStatusRequestSchema.parse(input);
+        return request({
+          method: 'PATCH',
+          path: `/v1/vendor/orders/${encodeURIComponent(orderId)}`,
+          body: payload,
+          schema: CampusOrderSchema,
+        });
+      },
+      inviteStaff: (input: z.infer<typeof InviteVendorStaffRequestSchema>) => {
+        const payload = InviteVendorStaffRequestSchema.parse(input);
+        return request({
+          method: 'POST',
+          path: '/v1/vendor/staff',
+          body: payload,
+          schema: VendorStaffMemberSchema,
+        });
+      },
+      removeStaff: (staffId: string) =>
+        request<void>({
+          method: 'DELETE',
+          path: `/v1/vendor/staff/${encodeURIComponent(staffId)}`,
         }),
     },
   };

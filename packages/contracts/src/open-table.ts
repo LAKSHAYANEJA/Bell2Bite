@@ -35,6 +35,10 @@ export const OpenTablePublicSummarySchema = z.object({
   status: OpenTableStatusEnum,
   viewer_is_host: z.boolean(),
   viewer_request_status: JoinRequestStatusEnum.nullable(),
+  show_on_map: z.boolean().optional(),
+  map_lat: z.number().nullable().optional(),
+  map_lng: z.number().nullable().optional(),
+  is_demo: z.boolean().optional(),
   created_at: IsoTimestampWithOffsetSchema,
 });
 export type OpenTablePublicSummary = z.infer<typeof OpenTablePublicSummarySchema>;
@@ -82,6 +86,9 @@ export const CreateOpenTableRequestSchema = z.object({
   visibility: OpenTableVisibilityEnum.default('campus_opt_in'),
   house_rules: z.string().trim().max(280).nullable().optional(),
   venue_note: z.string().trim().max(280).nullable().optional(),
+  show_on_map: z.boolean().optional().default(true),
+  map_lat: z.number().min(-90).max(90).nullable().optional(),
+  map_lng: z.number().min(-180).max(180).nullable().optional(),
 });
 export type CreateOpenTableRequest = z.infer<typeof CreateOpenTableRequestSchema>;
 

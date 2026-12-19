@@ -14,6 +14,7 @@ import { forbiddenError } from '../../errors.js';
 import type { TelemetryRegistry } from '../../telemetry.js';
 import { getMe } from '../users/service.js';
 import { getMealWindows } from '../timetable/service.js';
+import { fetchLiveVendorCandidates } from '../vendor/service.js';
 import {
   mergeDiscoveryResults,
   type BoundedDownstreamClient,
@@ -70,20 +71,31 @@ export function registerDiscoveryRoutes(
           ? windowsRes.windows.find((w) => w.id === query.window_id)
           : windowsRes.windows[0]) ?? null;
 
-      const providerRes = await deps.downstream.fetchCandidates({
-        area_id: query.area_id ?? me.user.campus_zone_id,
-        cuisine: query.cuisine ?? null,
-        budget_band: query.budget_band ?? me.preferences.budget_band,
-      });
+      const [providerRes, liveVendorCandidates] = await Promise.all([
+        deps.downstream.fetchCandidates({
+          area_id: query.area_id ?? me.user.campus_zone_id,
+          cuisine: query.cuisine ?? null,
+          budget_band: query.budget_band ?? me.preferences.budget_band,
+        }),
+        fetchLiveVendorCandidates(deps.db, {
+          area_id: query.area_id ?? me.user.campus_zone_id,
+          cuisine: query.cuisine ?? null,
+          budget_band: query.budget_band ?? me.preferences.budget_band,
+        }),
+      ]);
+
+      const mergedCandidates = [...liveVendorCandidates, ...providerRes.candidates];
+      const effectiveMode = liveVendorCandidates.length > 0 ? 'live_mcp' : providerRes.provider_mode;
+      const effectiveFreshness = liveVendorCandidates.length > 0 ? 'provider_live' : providerRes.freshness;
 
       if (!selectedWindow) {
         return mergeDiscoveryResults({
           date: windowsRes.date,
           mealWindow: null,
-          candidates: providerRes.candidates,
+          candidates: mergedCandidates,
           ranked: null,
-          providerMode: providerRes.provider_mode,
-          freshness: providerRes.freshness,
+          providerMode: effectiveMode,
+          freshness: effectiveFreshness,
         });
       }
 
@@ -98,17 +110,17 @@ export function registerDiscoveryRoutes(
           dietary_tags: me.preferences.dietary_preferences,
           area_id: query.area_id ?? me.user.campus_zone_id,
         },
-        candidates: providerRes.candidates,
-        providerMode: providerRes.provider_mode,
+        candidates: mergedCandidates,
+        providerMode: effectiveMode,
       });
 
       return mergeDiscoveryResults({
         date: windowsRes.date,
         mealWindow: selectedWindow,
-        candidates: providerRes.candidates,
+        candidates: mergedCandidates,
         ranked,
-        providerMode: providerRes.provider_mode,
-        freshness: providerRes.freshness,
+        providerMode: effectiveMode,
+        freshness: effectiveFreshness,
       });
     }
   );

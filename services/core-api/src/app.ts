@@ -14,9 +14,11 @@ import { createTelemetry, type TelemetryRegistry } from './telemetry.js';
 import { createAuthMiddleware, signJwt } from './auth.js';
 import { forbiddenError, handleFastifyError, notFoundError } from './errors.js';
 import { registerUserRoutes } from './domains/users/routes.js';
+import { registerRealAuthRoutes } from './domains/auth/routes.js';
 import { registerTimetableRoutes } from './domains/timetable/routes.js';
 import { registerOpenTableRoutes } from './domains/open-tables/routes.js';
 import { registerCraveGraphRoutes } from './domains/cravegraph/routes.js';
+import { registerVendorRoutes } from './domains/vendor/routes.js';
 import {
   createDownstreamClient,
   type BoundedDownstreamClient,
@@ -233,10 +235,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
 
   const authenticate = createAuthMiddleware(config, db, cache);
 
+  registerRealAuthRoutes(app, { config, db, cache, authenticate });
   registerUserRoutes(app, { config, db, cache, authenticate });
   registerTimetableRoutes(app, { config, db, cache, telemetry, authenticate });
   registerOpenTableRoutes(app, { config, db, cache, authenticate });
   registerCraveGraphRoutes(app, { config, db, cache, authenticate });
+  registerVendorRoutes(app, { config, db, cache, authenticate });
   registerDiscoveryRoutes(app, {
     config,
     db,
