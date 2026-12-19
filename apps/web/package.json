@@ -21,7 +21,7 @@
     "zod": "^3.24.1"
   },
   "devDependencies": {
-    "@tanstack/react-query": "^5.62.0",
+    "@tailwindcss/postcss": "^4.0.0",
     "@types/canvas-confetti": "^1.6.4",
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
