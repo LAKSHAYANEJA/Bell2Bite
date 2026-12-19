@@ -47,6 +47,20 @@ export const ConsentStateSchema = z.object({
 });
 export type ConsentState = z.infer<typeof ConsentStateSchema>;
 
+export const CampusPersonaEnum = z.enum(['student', 'teacher', 'staff']);
+export type CampusPersona = z.infer<typeof CampusPersonaEnum>;
+
+export const SelectedLocationSchema = z.object({
+  id: z.string().min(1).max(120),
+  label: z.string().min(1).max(180),
+  college_id: z.string().uuid().nullable().optional(),
+  college_name: z.string().max(160).nullable().optional(),
+  spot_id: z.string().uuid().nullable().optional(),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+});
+export type SelectedLocation = z.infer<typeof SelectedLocationSchema>;
+
 export const UserProfileSchema = z.object({
   id: z.string().uuid(),
   display_name: z.string().min(2).max(60),
@@ -54,6 +68,10 @@ export const UserProfileSchema = z.object({
   email_verified: z.boolean().optional(),
   onboarding_completed: z.boolean().optional(),
   campus_name: z.string().nullable().optional(),
+  campus_persona: CampusPersonaEnum.optional(),
+  primary_college_id: z.string().uuid().nullable().optional(),
+  selected_locations: z.array(SelectedLocationSchema).optional(),
+  managed_college_id: z.string().uuid().nullable().optional(),
   department_or_batch: z.string().nullable().optional(),
   phone: z.string().nullable().optional(),
   campus_zone_id: CampusZoneEnum.nullable(),
@@ -72,6 +90,11 @@ export type MeResponse = z.infer<typeof MeResponseSchema>;
 
 export const UpdatePreferencesRequestSchema = z.object({
   display_name: z.string().trim().min(2).max(60).optional(),
+  campus_name: z.string().trim().min(2).max(160).nullable().optional(),
+  campus_persona: CampusPersonaEnum.optional(),
+  department_or_batch: z.string().trim().max(80).nullable().optional(),
+  primary_college_id: z.string().uuid().nullable().optional(),
+  selected_locations: z.array(SelectedLocationSchema).max(12).optional(),
   campus_zone_id: CampusZoneEnum.nullable().optional(),
   cuisine_preferences: z.array(CuisineSlugSchema).max(15).optional(),
   budget_band: BudgetBandEnum.optional(),

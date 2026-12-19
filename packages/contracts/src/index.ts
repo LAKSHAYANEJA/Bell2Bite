@@ -6,3 +6,4 @@ export * from './open-table.js';
 export * from './cravegraph.js';
 export * from './intelligence.js';
 export * from './vendor.js';
+export * from './campus.js';

@@ -39,6 +39,14 @@ export const OpenTablePublicSummarySchema = z.object({
   map_lat: z.number().nullable().optional(),
   map_lng: z.number().nullable().optional(),
   is_demo: z.boolean().optional(),
+  college_id: z.string().uuid().nullable().optional(),
+  campus_spot_id: z.string().uuid().nullable().optional(),
+  custom_spot_name: z.string().nullable().optional(),
+  target_audience: z.enum(['students_primary', 'all_campus']).optional(),
+  partner_venue_id: z.string().uuid().nullable().optional(),
+  partner_venue_name: z.string().nullable().optional(),
+  partner_ack_status: z.enum(['none', 'pending', 'acknowledged', 'accepted', 'declined']).optional(),
+  partner_decline_reason: z.string().nullable().optional(),
   created_at: IsoTimestampWithOffsetSchema,
 });
 export type OpenTablePublicSummary = z.infer<typeof OpenTablePublicSummarySchema>;
@@ -79,7 +87,7 @@ export const CreateOpenTableRequestSchema = z.object({
   title: z.string().trim().min(3).max(100),
   start_at: IsoTimestampWithOffsetSchema,
   end_at: IsoTimestampWithOffsetSchema.nullable().optional(),
-  area_id: CampusZoneEnum,
+  area_id: CampusZoneEnum.default('central_canteen'),
   cuisine: CuisineSlugSchema,
   budget_band: BudgetBandEnum,
   capacity: z.number().int().min(2).max(12),
@@ -89,6 +97,11 @@ export const CreateOpenTableRequestSchema = z.object({
   show_on_map: z.boolean().optional().default(true),
   map_lat: z.number().min(-90).max(90).nullable().optional(),
   map_lng: z.number().min(-180).max(180).nullable().optional(),
+  college_id: z.string().uuid().nullable().optional(),
+  campus_spot_id: z.string().uuid().nullable().optional(),
+  custom_spot_name: z.string().trim().max(120).nullable().optional(),
+  target_audience: z.enum(['students_primary', 'all_campus']).optional().default('students_primary'),
+  partner_venue_id: z.string().uuid().nullable().optional(),
 });
 export type CreateOpenTableRequest = z.infer<typeof CreateOpenTableRequestSchema>;
 

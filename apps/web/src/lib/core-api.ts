@@ -1,10 +1,12 @@
 import type {
+  CampusPersona,
   CraveGraphInsight,
   DietaryPreference,
   MealWindow,
   MenuItem,
   OpenTable,
   RankedFoodCandidate,
+  SelectedLocation,
   TimetableSlot,
   VendorMenuItemPublic,
   VendorVenuePublic,
@@ -18,6 +20,9 @@ export interface CoreMeResponse {
     email_verified?: boolean;
     onboarding_completed?: boolean;
     campus_name?: string | null;
+    campus_persona?: CampusPersona;
+    primary_college_id?: string | null;
+    selected_locations?: SelectedLocation[];
     department_or_batch?: string | null;
     phone?: string | null;
     campus_zone_id: string | null;
@@ -152,6 +157,14 @@ export interface CoreOpenTableSummary {
   map_lat?: number | null;
   map_lng?: number | null;
   is_demo?: boolean;
+  college_id?: string | null;
+  campus_spot_id?: string | null;
+  custom_spot_name?: string | null;
+  target_audience?: "students_primary" | "all_campus";
+  partner_venue_id?: string | null;
+  partner_venue_name?: string | null;
+  partner_ack_status?: "none" | "pending" | "acknowledged" | "accepted" | "declined";
+  partner_decline_reason?: string | null;
   created_at: string;
 }
 
@@ -213,6 +226,25 @@ export interface CoreAssistantResponse {
   };
   clarification_needed: boolean;
   safe_response: string;
+}
+
+export function formatBreakMins(minutes: number): string {
+  const safe = Math.max(0, Math.round(minutes));
+  if (safe < 60) return `${safe}m`;
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
+export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return Number((R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(2));
 }
 
 export const ZONE_LABELS: Record<string, string> = {
@@ -442,8 +474,8 @@ export function mapCoreMealWindows(res: CoreMealWindowsResponse): MealWindow[] {
     total_gap_minutes: w.available_minutes + w.safety_buffer_minutes,
     safety_buffer_minutes: w.safety_buffer_minutes,
     usable_minutes: w.available_minutes,
-    next_class_title: w.next_class_label ?? "Classes done for the day",
-    next_class_time: w.next_class_at ?? "Done",
+    next_class_title: w.next_class_label ?? "Classes done for today",
+    next_class_time: w.next_class_at ?? "22:00",
     is_active: idx === 0,
   }));
 }
@@ -452,7 +484,8 @@ export function mapCoreDiscoveryItem(
   item: CoreDiscoveryItem,
   idx: number,
   usableMinutes: number,
-  venueMatch?: { venue: VendorVenuePublic; menu_items: VendorMenuItemPublic[] }
+  venueMatch?: { venue: VendorVenuePublic; menu_items: VendorMenuItemPublic[] },
+  userRefCoord?: { lat: number; lng: number } | null
 ): RankedFoodCandidate {
   const prepMinutes = venueMatch
     ? venueMatch.venue.avg_prep_minutes
@@ -463,14 +496,21 @@ export function mapCoreDiscoveryItem(
   const priceInr = Math.max(1, Math.round(item.estimated_price_minor / 100));
   const cuisines = item.cuisines.map(cuisineSlugToLabel);
   const distanceKm =
-    item.area_id === "south_gate" || item.area_id === "central_canteen"
+    venueMatch?.venue.map_lat && venueMatch?.venue.map_lng && userRefCoord
+      ? Math.max(0.1, haversineKm(venueMatch.venue.map_lat, venueMatch.venue.map_lng, userRefCoord.lat, userRefCoord.lng))
+      : item.area_id === "south_gate" || item.area_id === "central_canteen"
       ? 0.4
       : item.area_id === "hostel_zone"
       ? 2.6
       : 0.9;
 
+  const shopStatus = venueMatch?.venue.shop_status ?? (item.is_available ? "open" : "temporarily_closed");
+  const isTemporarilyClosed = shopStatus === "temporarily_closed";
+
   const freshnessLabel = venueMatch
-    ? `${VENUE_TYPE_LABELS[venueMatch.venue.venue_type] ?? "Campus Kitchen"} • Open Now`
+    ? isTemporarilyClosed
+      ? "Temporarily Closed"
+      : `${VENUE_TYPE_LABELS[venueMatch.venue.venue_type] ?? "Campus Kitchen"} • Open Now`
     : item.freshness === "provider_live"
     ? "Live Campus Kitchen"
     : item.freshness === "provider_cached"
@@ -497,9 +537,14 @@ export function mapCoreDiscoveryItem(
               ? Math.max(5, Math.round(m.price_inr * (1 - m.discount_percent / 100)))
               : m.price_inr,
           is_veg: m.is_veg,
+          is_available: m.is_available,
+          stock_quantity: m.stock_quantity ?? null,
+          is_sold_out: Boolean(m.is_sold_out) || m.stock_quantity === 0 || !m.is_available,
           prep_minutes: m.prep_minutes,
           discount_percent: m.discount_percent,
           tags: [
+            ...(m.is_sold_out || m.stock_quantity === 0 ? ["Sold Out"] : []),
+            ...(m.stock_quantity && m.stock_quantity > 0 && m.stock_quantity <= 5 ? [`Only ${m.stock_quantity} left`] : []),
             ...(m.discount_percent > 0 ? [`${m.discount_percent}% OFF`] : []),
             m.category,
           ],
@@ -511,9 +556,16 @@ export function mapCoreDiscoveryItem(
     name: `${cuisines[0] ?? "Campus"} Express Combo`,
     price_inr: priceInr,
     is_veg: item.dietary_tags.includes("veg") || item.dietary_tags.includes("vegan"),
+    is_available: item.is_available,
+    is_sold_out: !item.is_available,
     prep_minutes: prepMinutes,
     tags: item.fits_meal_window ? ["Fits Break"] : ["Longer Prep"],
   };
+
+  const spotText =
+    venueMatch?.venue.campus_spot_name ||
+    venueMatch?.venue.exact_landmark ||
+    zoneToLabel(item.area_id);
 
   return {
     id: item.candidate_id,
@@ -522,8 +574,16 @@ export function mapCoreDiscoveryItem(
     venue_type_label: venueMatch
       ? VENUE_TYPE_LABELS[venueMatch.venue.venue_type] ?? "Campus Kitchen"
       : undefined,
-    area_zone: `${zoneToLabel(item.area_id)} • ${distanceKm.toFixed(1)} km`,
+    area_zone: `${spotText} • ${distanceKm.toFixed(1)} km`,
     area_id: item.area_id,
+    college_id: venueMatch?.venue.college_id ?? null,
+    college_name: venueMatch?.venue.college_name ?? null,
+    campus_spot_name: venueMatch?.venue.campus_spot_name ?? null,
+    exact_landmark: venueMatch?.venue.exact_landmark ?? null,
+    map_lat: venueMatch?.venue.map_lat ?? null,
+    map_lng: venueMatch?.venue.map_lng ?? null,
+    shop_status: shopStatus,
+    closure_reason: venueMatch?.venue.closure_reason ?? null,
     cuisines,
     is_veg_friendly: item.dietary_tags.some((t) => ["veg", "vegan", "jain"].includes(t)),
     rating: item.score_band === "high" ? 4.7 : item.score_band === "medium" ? 4.4 : 4.2,
@@ -532,7 +592,10 @@ export function mapCoreDiscoveryItem(
     distance_km: distanceKm,
     price_for_one_inr: priceInr,
     budget_band: item.budget_band,
-    is_available: item.is_available,
+    is_available: item.is_available && !isTemporarilyClosed,
+    unavailable_reason: isTemporarilyClosed
+      ? venueMatch?.venue.closure_reason || "Temporarily Closed"
+      : undefined,
     source_mode:
       item.freshness === "provider_live" || item.freshness === "provider_cached"
         ? "swiggy_mcp"
@@ -576,7 +639,7 @@ export function mapCoreOpenTable(
     cuisine: cuisineSlugToLabel(summary.cuisine),
     budget_band_inr: budgetBandToInr(summary.budget_band),
     budget_band: summary.budget_band,
-    coarse_area: summary.area_label || zoneToLabel(summary.area_id),
+    coarse_area: summary.custom_spot_name || summary.area_label || zoneToLabel(summary.area_id),
     area_id: summary.area_id,
     max_seats: summary.capacity,
     filled_seats: summary.seats_taken,
@@ -589,6 +652,14 @@ export function mapCoreOpenTable(
     map_lat: summary.map_lat ?? zoneFallback.lat,
     map_lng: summary.map_lng ?? zoneFallback.lng,
     is_demo: summary.is_demo ?? false,
+    college_id: summary.college_id ?? null,
+    campus_spot_id: summary.campus_spot_id ?? null,
+    custom_spot_name: summary.custom_spot_name ?? null,
+    target_audience: summary.target_audience ?? "students_primary",
+    partner_venue_id: summary.partner_venue_id ?? null,
+    partner_venue_name: summary.partner_venue_name ?? null,
+    partner_ack_status: summary.partner_ack_status ?? "none",
+    partner_decline_reason: summary.partner_decline_reason ?? null,
     requests: (detail?.join_requests ?? []).map((jr) => ({
       id: jr.id,
       table_id: jr.open_table_id,

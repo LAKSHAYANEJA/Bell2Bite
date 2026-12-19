@@ -15,6 +15,7 @@ import {
   isCohortSafe,
   mapTimestampToTimeBucket,
 } from './privacy.js';
+import { notifyCollegeUsers } from '../notifications/service.js';
 
 export async function ingestFoodInteractionEvent(
   db: DbHandle,
@@ -75,6 +76,23 @@ export async function ingestFoodInteractionEvent(
       String(config.EVENT_RETENTION_DAYS),
     ]
   );
+
+  // Notify only on major campus cohort rush milestones (10, 25, 50, 100...)
+  const countCheck = await db.query<{ cnt: number }>(
+    `SELECT COUNT(DISTINCT actor_bucket_hash)::int AS cnt
+     FROM food_interaction_events
+     WHERE coarse_area = $1 AND event_date = $2::date`,
+    [input.coarse_area, eventDate]
+  );
+  const distinctCount = countCheck.rows[0]?.cnt ?? 0;
+  if (distinctCount === 10 || distinctCount === 25 || distinctCount === 50 || distinctCount === 100) {
+    void notifyCollegeUsers(db, {
+      category: 'cravegraph_major',
+      title: `Major Campus Rush Alert (${distinctCount}+ peers active)`,
+      body: `High food interest spotted around ${input.coarse_area.replace(/_/g, ' ')} — expect longer queues and order slightly early!`,
+      payload: { coarse_area: input.coarse_area, distinct_actors: distinctCount },
+    });
+  }
 
   return {
     recorded: true,

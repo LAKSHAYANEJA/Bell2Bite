@@ -40,6 +40,7 @@ export default function RegisterScreen() {
         display_name: name.trim(),
         email: email.trim(),
         password,
+        account_type: 'student',
       });
       setPreviewOtp(res.preview_otp ?? null);
       setStep('otp');

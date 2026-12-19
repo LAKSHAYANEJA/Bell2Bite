@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import confetti from "canvas-confetti";
-import { Check, Clock, Crosshair, Lock, MapPin, Plus, ShieldAlert, Users, X } from "lucide-react";
+import { Check, Clock, Crosshair, Lock, MapPin, Plus, ShieldAlert, Store, Users, X } from "lucide-react";
 import { AfterClassMap } from "@/components/AfterClassMap";
 import { ZONE_COORDS, ZONE_LABELS } from "@/lib/core-api";
 import { useBell2Bite } from "@/lib/bell2bite-store";
@@ -11,6 +11,9 @@ import { useBell2Bite } from "@/lib/bell2bite-store";
 export default function AfterClassPage() {
   const {
     profile,
+    candidates,
+    campusVenues,
+    collegeSpots,
     openTables,
     blockedHosts,
     createOpenTable,
@@ -31,13 +34,32 @@ export default function AfterClassPage() {
   const [mealTime, setMealTime] = useState("Today • Next Break");
   const [cuisine, setCuisine] = useState("South Indian");
   const [budget, setBudget] = useState(150);
-  const [areaId, setAreaId] = useState(profile.campus_zone_id || "central_canteen");
-  const [showOnMap, setShowOnMap] = useState(true);
-  const [pickedCoords, setPickedCoords] = useState<{ lat: number; lng: number }>(
-    () => ZONE_COORDS[profile.campus_zone_id || "central_canteen"] ?? ZONE_COORDS.central_canteen
+  const [targetAudience, setTargetAudience] = useState<"students_primary" | "all_campus">(
+    "students_primary"
   );
+  const [selectedSpotId, setSelectedSpotId] = useState<string>(
+    () => collegeSpots[0]?.id || profile.campus_zone_id || "custom"
+  );
+  const [customSpotName, setCustomSpotName] = useState("");
+  const [partnerVenueId, setPartnerVenueId] = useState<string>("");
+  const [showOnMap, setShowOnMap] = useState(true);
+  const [pickedCoords, setPickedCoords] = useState<{ lat: number; lng: number }>(() => {
+    const firstLoc = profile.selected_locations?.[0];
+    if (firstLoc?.lat && firstLoc?.lng) {
+      return { lat: firstLoc.lat, lng: firstLoc.lng };
+    }
+    if (collegeSpots[0]) {
+      return { lat: collegeSpots[0].map_lat, lng: collegeSpots[0].map_lng };
+    }
+    return ZONE_COORDS.central_canteen;
+  });
   const [venueNote, setVenueNote] = useState("");
   const [maxSeats, setMaxSeats] = useState(4);
+
+  const openPartnerVenues = useMemo(
+    () => campusVenues.filter((v) => v.venue.shop_status !== "permanently_closed"),
+    [campusVenues]
+  );
 
   // Strictly real users' active tables only (no demo fixtures)
   const realTables = useMemo(
@@ -60,10 +82,23 @@ export default function AfterClassPage() {
   const myTableCount = realTables.filter((t) => t.is_mine).length;
   const browseTableCount = realTables.filter((t) => !t.is_mine).length;
 
-  const handleZoneChange = (nextZone: string) => {
-    setAreaId(nextZone);
-    const preset = ZONE_COORDS[nextZone];
+  const handleSpotSelection = (val: string) => {
+    setSelectedSpotId(val);
+    const dynamicSpot = collegeSpots.find((s) => s.id === val);
+    if (dynamicSpot) {
+      setPickedCoords({ lat: dynamicSpot.map_lat, lng: dynamicSpot.map_lng });
+      return;
+    }
+    const preset = ZONE_COORDS[val];
     if (preset) setPickedCoords(preset);
+  };
+
+  const handlePartnerVenueChange = (val: string) => {
+    setPartnerVenueId(val);
+    const matched = openPartnerVenues.find((item) => item.venue.id === val);
+    if (matched?.venue.map_lat && matched.venue.map_lng) {
+      setPickedCoords({ lat: matched.venue.map_lat, lng: matched.venue.map_lng });
+    }
   };
 
   const handleUseMyGps = () => {
@@ -74,29 +109,43 @@ export default function AfterClassPage() {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setPickedCoords({
-          lat: Number(pos.coords.latitude.toFixed(5)),
-          lng: Number(pos.coords.longitude.toFixed(5)),
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
         });
-        setFeedback("Pinned your current meetup spot on the map!");
+        setFeedback("Pinned your live location on the map!");
       },
       () => {
         setFeedback("Could not read GPS — tap anywhere on the map preview to set your table pin.");
       },
-      { timeout: 6000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
   };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    const areaLabel = ZONE_LABELS[areaId] ?? "Campus Zone";
+    const dynamicSpot = collegeSpots.find((s) => s.id === selectedSpotId);
+    const areaLabel =
+      customSpotName.trim() ||
+      dynamicSpot?.name ||
+      ZONE_LABELS[selectedSpotId] ||
+      profile.campus ||
+      "Campus Spot";
     const res = await createOpenTable({
       title: title.trim(),
       meal_time_label: mealTime,
       cuisine,
       budget_band_inr: budget,
       coarse_area: areaLabel,
-      area_id: areaId,
+      area_id:
+        dynamicSpot || selectedSpotId === "custom" || !ZONE_LABELS[selectedSpotId]
+          ? undefined
+          : selectedSpotId,
+      college_id: profile.primary_college_id ?? profile.selected_locations?.[0]?.college_id ?? null,
+      campus_spot_id: dynamicSpot?.id ?? null,
+      custom_spot_name: customSpotName.trim() || null,
+      target_audience: targetAudience,
+      partner_venue_id: partnerVenueId || null,
       venue_note: venueNote.trim() || `${areaLabel} meetup counter`,
       max_seats: maxSeats,
       show_on_map: showOnMap,
@@ -108,6 +157,7 @@ export default function AfterClassPage() {
       confetti({ particleCount: 65, spread: 60, origin: { y: 0.7 } });
       setTitle("");
       setVenueNote("");
+      setPartnerVenueId("");
       setShowCreate(false);
       setTab("mine");
     }
@@ -156,17 +206,30 @@ export default function AfterClassPage() {
             onSubmit={handleCreate}
             className="b2b-card p-5 md:p-6 space-y-4 border-2 border-[#ff5a1f]/30"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-black text-[#160b3b]">Host a Campus Meal Table</h2>
-              <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={showOnMap}
-                  onChange={(e) => setShowOnMap(e.target.checked)}
-                  className="w-4 h-4 accent-[#ff5a1f]"
-                />
-                Appear on Campus Map
-              </label>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-[11px] font-bold text-slate-600">
+                  Who can join:
+                </span>
+                <select
+                  value={targetAudience}
+                  onChange={(e) => setTargetAudience(e.target.value as "students_primary" | "all_campus")}
+                  className="rounded-full border border-slate-200 px-3 py-1 text-xs font-bold bg-slate-50"
+                >
+                  <option value="students_primary">Students Focused</option>
+                  <option value="all_campus">All Campus (incl. Teachers)</option>
+                </select>
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showOnMap}
+                    onChange={(e) => setShowOnMap(e.target.checked)}
+                    className="w-4 h-4 accent-[#ff5a1f]"
+                  />
+                  Appear on Campus Map
+                </label>
+              </div>
             </div>
 
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
@@ -177,25 +240,72 @@ export default function AfterClassPage() {
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g., Crispy Dosa Lunch @ South Gate"
+                  placeholder="e.g., Crispy Dosa Lunch @ Student Center"
                   className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-semibold"
                 />
               </label>
 
               <label className="space-y-1">
-                <span className="font-bold text-slate-700">Campus Area</span>
-                <select
-                  value={areaId}
-                  onChange={(e) => handleZoneChange(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-semibold"
-                >
-                  {Object.entries(ZONE_LABELS).map(([k, lbl]) => (
-                    <option key={k} value={k}>
-                      {lbl}
-                    </option>
-                  ))}
-                </select>
+                <span className="font-bold text-slate-700">Campus Spot / Meetup Zone</span>
+                {collegeSpots.length > 0 ? (
+                  <select
+                    value={selectedSpotId}
+                    onChange={(e) => handleSpotSelection(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-semibold"
+                  >
+                    {collegeSpots.map((spot) => (
+                      <option key={spot.id} value={spot.id}>
+                        {spot.name} {spot.is_official ? "· Campus Official" : ""}
+                      </option>
+                    ))}
+                    <option value="custom">Custom spot...</option>
+                  </select>
+                ) : (
+                  <select
+                    value={selectedSpotId}
+                    onChange={(e) => handleSpotSelection(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-semibold"
+                  >
+                    <option value="custom">Enter custom spot below</option>
+                    {Object.entries(ZONE_LABELS).map(([k, lbl]) => (
+                      <option key={k} value={k}>
+                        {lbl}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </label>
+
+              {(selectedSpotId === "custom" || collegeSpots.length === 0) && (
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-700">Exact Campus Landmark / Spot Name</span>
+                  <input
+                    type="text"
+                    value={customSpotName}
+                    onChange={(e) => setCustomSpotName(e.target.value)}
+                    placeholder="e.g., Student Center (StuC), Clock Tower"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-semibold"
+                  />
+                </label>
+              )}
+
+              {openPartnerVenues.length > 0 && (
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-700">Reserve at Shop / Canteen (Optional)</span>
+                  <select
+                    value={partnerVenueId}
+                    onChange={(e) => handlePartnerVenueChange(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 font-semibold"
+                  >
+                    <option value="">Self-hosted open meetup (no shop reservation)</option>
+                    {openPartnerVenues.map((entry) => (
+                      <option key={entry.venue.id} value={entry.venue.id}>
+                        {entry.venue.name} ({entry.venue.venue_type.replace("_", " ")})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
               <label className="space-y-1">
                 <span className="font-bold text-slate-700">Food Style</span>
@@ -283,10 +393,12 @@ export default function AfterClassPage() {
         )}
       </AnimatePresence>
 
-      {/* Live Map Section (ONLY real active hosts) */}
+      {/* Live Map Section (ONLY real active hosts & live shops) */}
       <section className="space-y-3">
         <AfterClassMap
           tables={realTables}
+          venues={candidates}
+          spots={collegeSpots}
           selectedTableId={selectedTableId}
           onSelectTable={(id) => setSelectedTableId(id)}
         />
@@ -416,7 +528,42 @@ export default function AfterClassPage() {
                 <span className="flex items-center gap-1">
                   <MapPin className="w-3.5 h-3.5 text-[#ff5a1f]" /> {tbl.coarse_area}
                 </span>
+                {tbl.target_audience === "all_campus" && (
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-black">
+                    Open to Teachers &amp; Staff
+                  </span>
+                )}
               </div>
+
+              {tbl.partner_venue_name && (
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-black text-[#160b3b] flex items-center gap-1.5">
+                      <Store className="w-3.5 h-3.5 text-[#ff5a1f]" /> {tbl.partner_venue_name}
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                        tbl.partner_ack_status === "accepted"
+                          ? "bg-emerald-100 text-emerald-800"
+                          : tbl.partner_ack_status === "acknowledged"
+                            ? "bg-sky-100 text-sky-800"
+                            : tbl.partner_ack_status === "declined"
+                              ? "bg-rose-100 text-rose-800"
+                              : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
+                      {tbl.partner_ack_status === "pending"
+                        ? "Awaiting Partner Confirmation"
+                        : `Partner ${tbl.partner_ack_status}`}
+                    </span>
+                  </div>
+                  {tbl.partner_ack_status === "declined" && tbl.partner_decline_reason && (
+                    <p className="text-[11px] font-semibold text-rose-700">
+                      Shop note: {tbl.partner_decline_reason}
+                    </p>
+                  )}
+                </div>
+              )}
 
               {tbl.venue_note ? (
                 <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs font-bold text-emerald-900">

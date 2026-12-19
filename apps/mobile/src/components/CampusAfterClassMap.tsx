@@ -10,8 +10,13 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
-import type { OpenTablePublicSummary } from '@bell2bite/contracts';
+import type {
+  CampusSpot,
+  OpenTablePublicSummary,
+  VendorVenue,
+} from '@bell2bite/contracts';
 import { CAMPUS_ZONE_COORDS } from '@bell2bite/domain';
 import { colors, radii, spacing, typography } from '@bell2bite/design-tokens';
 
@@ -33,13 +38,15 @@ function worldPxToLatLng(px: number, py: number, zoom = ZOOM) {
   const n = Math.PI - (2 * Math.PI * py) / scale;
   const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
   return {
-    lat: Number(lat.toFixed(5)),
-    lng: Number(lng.toFixed(5)),
+    lat: Number(lat.toFixed(6)),
+    lng: Number(lng.toFixed(6)),
   };
 }
 
 interface CampusAfterClassMapProps {
   tables: OpenTablePublicSummary[];
+  venues?: VendorVenue[];
+  spots?: CampusSpot[];
   selectedTableId: string | null;
   onSelectTable: (table: OpenTablePublicSummary) => void;
   pickerMode?: boolean;
@@ -49,17 +56,39 @@ interface CampusAfterClassMapProps {
 
 export function CampusAfterClassMap({
   tables,
+  venues = [],
+  spots = [],
   selectedTableId,
   onSelectTable,
   pickerMode = false,
   pickedCoords,
   onPickCoords,
 }: CampusAfterClassMapProps) {
-  const center = pickedCoords ?? CAMPUS_ZONE_COORDS.central_canteen;
+  const defaultCenter = useMemo(() => {
+    if (pickedCoords) return pickedCoords;
+    const firstTbl = tables.find((t) => !t.is_demo && t.map_lat && t.map_lng);
+    if (firstTbl?.map_lat && firstTbl?.map_lng) {
+      return { lat: firstTbl.map_lat, lng: firstTbl.map_lng };
+    }
+    const firstVenue = venues.find((v) => v.map_lat && v.map_lng);
+    if (firstVenue?.map_lat && firstVenue?.map_lng) {
+      return { lat: firstVenue.map_lat, lng: firstVenue.map_lng };
+    }
+    if (spots[0]) {
+      return { lat: spots[0].map_lat, lng: spots[0].map_lng };
+    }
+    return CAMPUS_ZONE_COORDS.central_canteen;
+  }, [pickedCoords, tables, venues, spots]);
+
+  const [focusCoords, setFocusCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [gpsError, setGpsError] = useState<string | null>(null);
+
+  const center = focusCoords ?? defaultCenter;
   const centerPx = useMemo(() => latLngToWorldPx(center.lat, center.lng), [center.lat, center.lng]);
 
   const [viewportWidth, setViewportWidth] = useState(340);
-  const mapHeight = pickerMode ? 210 : 300;
+  const mapHeight = pickerMode ? 230 : 320;
 
   const panX = useSharedValue(0);
   const panY = useSharedValue(0);
@@ -77,8 +106,8 @@ export function CampusAfterClassMap({
 
   const panGesture = Gesture.Pan()
     .onUpdate((e) => {
-      panX.value = Math.max(-160, Math.min(160, savedPanX.value + e.translationX));
-      panY.value = Math.max(-140, Math.min(140, savedPanY.value + e.translationY));
+      panX.value = Math.max(-180, Math.min(180, savedPanX.value + e.translationX));
+      panY.value = Math.max(-160, Math.min(160, savedPanY.value + e.translationY));
     })
     .onEnd(() => {
       savedPanX.value = panX.value;
@@ -122,11 +151,53 @@ export function CampusAfterClassMap({
     [tables]
   );
 
+  const liveVenues = useMemo(
+    () =>
+      venues.filter(
+        (v) => v.map_lat != null && v.map_lng != null && v.shop_status !== 'permanently_closed'
+      ),
+    [venues]
+  );
+
   const handleMapTap = (locX: number, locY: number) => {
     if (!pickerMode || !onPickCoords) return;
     const worldX = centerPx.x + (locX - viewportWidth / 2 - savedPanX.value);
     const worldY = centerPx.y + (locY - mapHeight / 2 - savedPanY.value);
     onPickCoords(worldPxToLatLng(worldX, worldY));
+  };
+
+  const handleInstantGps = async () => {
+    setGpsError(null);
+    setLocating(true);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        setGpsError('Allow location access to pin on first tap.');
+        return;
+      }
+      const pos =
+        (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(
+          () => null
+        )) ?? (await Location.getLastKnownPositionAsync({ maxAge: 180_000 }).catch(() => null));
+      if (!pos) {
+        setGpsError('GPS unavailable — tap map to drop pin manually.');
+        return;
+      }
+      const next = {
+        lat: Number(pos.coords.latitude.toFixed(6)),
+        lng: Number(pos.coords.longitude.toFixed(6)),
+      };
+      panX.value = withSpring(0);
+      panY.value = withSpring(0);
+      savedPanX.value = 0;
+      savedPanY.value = 0;
+      setFocusCoords(next);
+      onPickCoords?.(next);
+    } catch {
+      setGpsError('Could not read GPS — tap anywhere on the map.');
+    } finally {
+      setLocating(false);
+    }
   };
 
   return (
@@ -140,10 +211,13 @@ export function CampusAfterClassMap({
           onPress={(e) => handleMapTap(e.nativeEvent.locationX, e.nativeEvent.locationY)}
         >
           <Animated.View style={[StyleSheet.absoluteFill, canvasAnimatedStyle]}>
+            {/* Modern high-DPI CartoDB Voyager vector-style Retina tiles */}
             {tiles.map((t) => (
               <Image
                 key={`${t.tx}_${t.ty}`}
-                source={{ uri: `https://tile.openstreetmap.org/${ZOOM}/${t.tx}/${t.ty}.png` }}
+                source={{
+                  uri: `https://basemaps.cartocdn.com/rastertiles/voyager/${ZOOM}/${t.tx}/${t.ty}@2x.png`,
+                }}
                 style={{
                   position: 'absolute',
                   left: t.left,
@@ -154,6 +228,47 @@ export function CampusAfterClassMap({
               />
             ))}
 
+            {/* University Admin Campus Spots (Teal pins) */}
+            {!pickerMode &&
+              spots.map((spot) => {
+                const pos = latLngToWorldPx(spot.map_lat, spot.map_lng);
+                const left = pos.x - centerPx.x + viewportWidth / 2 - 36;
+                const top = pos.y - centerPx.y + mapHeight / 2 - 12;
+                return (
+                  <View key={spot.id} style={[styles.markerWrap, { left, top }]} pointerEvents="none">
+                    <View style={styles.spotPill}>
+                      <Text style={styles.spotText} numberOfLines={1}>
+                        {spot.name}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })}
+
+            {/* Live Partner Shops / Canteens / Booths (Coral pins) */}
+            {!pickerMode &&
+              liveVenues.map((venue) => {
+                const pos = latLngToWorldPx(venue.map_lat!, venue.map_lng!);
+                const left = pos.x - centerPx.x + viewportWidth / 2 - 44;
+                const top = pos.y - centerPx.y + mapHeight / 2 - 14;
+                return (
+                  <View key={venue.id} style={[styles.markerWrap, { left, top }]} pointerEvents="none">
+                    <View
+                      style={[
+                        styles.shopPill,
+                        venue.shop_status === 'temporarily_closed' && { backgroundColor: '#D97706' },
+                      ]}
+                    >
+                      <Ionicons name="storefront" size={11} color="#FFFFFF" />
+                      <Text style={styles.shopText} numberOfLines={1}>
+                        {venue.name}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })}
+
+            {/* Picker pin or Live Host Tables */}
             {pickerMode && pickedCoords ? (
               (() => {
                 const pos = latLngToWorldPx(pickedCoords.lat, pickedCoords.lng);
@@ -206,25 +321,36 @@ export function CampusAfterClassMap({
       <View style={styles.overlayBadge} pointerEvents="none">
         <Ionicons name="map" size={13} color="#B6F542" />
         <Text style={styles.overlayText}>
-          {pickerMode
-            ? 'Tap map to pin your meetup spot'
-            : liveHostTables.length > 0
-            ? `${liveHostTables.length} live host${liveHostTables.length === 1 ? '' : 's'} on map`
-            : 'No hosts live on campus map right now'}
+          {gpsError
+            ? gpsError
+            : pickerMode
+            ? 'Tap map or 1-Tap GPS to drop pin'
+            : `${liveHostTables.length} host${liveHostTables.length === 1 ? '' : 's'} · ${liveVenues.length} shop${liveVenues.length === 1 ? '' : 's'}`}
         </Text>
       </View>
 
-      <Pressable
-        onPress={() => {
-          panX.value = withSpring(0);
-          panY.value = withSpring(0);
-          savedPanX.value = 0;
-          savedPanY.value = 0;
-        }}
-        style={styles.recenterBtn}
-      >
-        <Ionicons name="locate" size={16} color="#160B3B" />
-      </Pressable>
+      <View style={styles.controlsCol}>
+        <Pressable
+          onPress={() => void handleInstantGps()}
+          disabled={locating}
+          style={styles.gpsBtn}
+        >
+          <Ionicons name="navigate" size={14} color="#B6F542" />
+          <Text style={styles.gpsBtnText}>{locating ? 'GPS...' : '1-Tap GPS'}</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => {
+            panX.value = withSpring(0);
+            panY.value = withSpring(0);
+            savedPanX.value = 0;
+            savedPanY.value = 0;
+            setFocusCoords(null);
+          }}
+          style={styles.recenterBtn}
+        >
+          <Ionicons name="locate" size={16} color="#160B3B" />
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -233,7 +359,7 @@ const styles = StyleSheet.create({
   wrapper: {
     borderRadius: radii.xl,
     overflow: 'hidden',
-    backgroundColor: '#E8EEF5',
+    backgroundColor: '#EDF2F7',
     borderWidth: 1,
     borderColor: colors.borderSubtle,
     position: 'relative',
@@ -242,7 +368,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: spacing.sm,
     left: spacing.sm,
-    backgroundColor: 'rgba(22, 11, 59, 0.85)',
+    right: 90,
+    backgroundColor: 'rgba(22, 11, 59, 0.88)',
     borderRadius: radii.pill,
     paddingHorizontal: spacing.sm,
     paddingVertical: 6,
@@ -253,15 +380,39 @@ const styles = StyleSheet.create({
   overlayText: {
     ...typography.micro,
     color: '#FFFFFF',
+    flexShrink: 1,
   },
-  recenterBtn: {
+  controlsCol: {
     position: 'absolute',
     bottom: spacing.sm,
     right: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  gpsBtn: {
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: radii.pill,
+    backgroundColor: '#160B3B',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    shadowColor: '#000',
+    shadowOpacity: 0.22,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  gpsBtnText: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: '#B6F542',
+  },
+  recenterBtn: {
     width: 36,
     height: 36,
     borderRadius: radii.pill,
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: 'rgba(255,255,255,0.95)',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
@@ -271,6 +422,38 @@ const styles = StyleSheet.create({
   },
   markerWrap: {
     position: 'absolute',
+  },
+  spotPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radii.pill,
+    backgroundColor: '#0D9488',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  spotText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    maxWidth: 90,
+  },
+  shopPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+    backgroundColor: '#FF5A1F',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    elevation: 3,
+  },
+  shopText: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: '#FFFFFF',
+    maxWidth: 105,
   },
   markerPill: {
     paddingHorizontal: 10,

@@ -4,18 +4,33 @@ import {
   BUDGET_BAND_PAISE_RANGES,
   CAMPUS_ZONE_METADATA,
   type BudgetBand,
+  type CampusPersona,
+  type CampusSpot,
   type CampusZone,
+  type SelectedLocation,
 } from '@bell2bite/contracts';
 import { CUISINE_OPTIONS, DIETARY_OPTIONS } from '@bell2bite/domain';
 import { colors, radii, spacing, typography } from '@bell2bite/design-tokens';
 import { Button, Chip, ErrorBanner, ScreenContainer, TextField } from '@bell2bite/mobile-ui';
+import { CampusPlacePicker } from '../../src/components/CampusPlacePicker';
 import { useAuthActions } from '../../src/hooks/useAuthSession';
+
+const PERSONA_OPTIONS: Array<{ value: CampusPersona; label: string }> = [
+  { value: 'student', label: 'Student' },
+  { value: 'teacher', label: 'Teacher / Faculty' },
+  { value: 'staff', label: 'College Staff' },
+];
 
 export default function OnboardingScreen() {
   const { completeOnboarding } = useAuthActions();
 
-  const [campusName, setCampusName] = useState('Main University Campus');
+  const [campusPersona, setCampusPersona] = useState<CampusPersona>('student');
+  const [selectedLocations, setSelectedLocations] = useState<SelectedLocation[]>([]);
+  const [primaryCollegeId, setPrimaryCollegeId] = useState<string | null>(null);
+  const [campusName, setCampusName] = useState('');
+  const [spots, setSpots] = useState<CampusSpot[]>([]);
   const [zone, setZone] = useState<CampusZone>('central_canteen');
+  const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
   const [dept, setDept] = useState('');
   const [phone, setPhone] = useState('');
   const [budgetBand, setBudgetBand] = useState<BudgetBand>('100_200');
@@ -33,14 +48,25 @@ export default function OnboardingScreen() {
 
   const handleFinish = async () => {
     setErrorMsg(null);
-    if (campusName.trim().length < 2) {
-      setErrorMsg('Please enter your college or campus name.');
+    const resolvedCampusName =
+      campusName.trim() ||
+      selectedLocations[0]?.college_name ||
+      selectedLocations[0]?.label ||
+      '';
+    if (resolvedCampusName.length < 2) {
+      setErrorMsg('Search and select your college, town, or village location first (or tap 1-Tap GPS).');
       return;
     }
     setLoading(true);
     try {
+      const updatedLocations = selectedLocations.map((loc, idx) =>
+        idx === 0 && selectedSpotId ? { ...loc, spot_id: selectedSpotId } : loc
+      );
       await completeOnboarding({
-        campus_name: campusName.trim(),
+        campus_name: resolvedCampusName,
+        campus_persona: campusPersona,
+        primary_college_id: primaryCollegeId ?? updatedLocations[0]?.college_id ?? null,
+        selected_locations: updatedLocations,
         campus_zone_id: zone,
         department_or_batch: dept.trim() || null,
         phone: phone.trim() || null,
@@ -66,37 +92,78 @@ export default function OnboardingScreen() {
         <Text style={styles.badge}>EMAIL VERIFIED · FINAL STEP</Text>
         <Text style={styles.title}>Customize Your Break Picks</Text>
         <Text style={styles.sub}>
-          Tell us where you hang out between classes and what food fits your day.
+          Pin your college or village location in one tap and personalize food timing.
         </Text>
       </View>
 
       <View style={styles.card}>
         {errorMsg ? <ErrorBanner title="Setup Issue" message={errorMsg} /> : null}
 
-        <TextField
-          label="College / Campus Name *"
-          value={campusName}
-          onChangeText={setCampusName}
-          placeholder="e.g., North Campus Engineering"
-        />
-
-        <Text style={styles.label}>Usual Campus Spot *</Text>
+        <Text style={styles.label}>I am using Bell2Bite as</Text>
         <View style={styles.chips}>
-          {(Object.keys(CAMPUS_ZONE_METADATA) as CampusZone[]).map((z) => (
+          {PERSONA_OPTIONS.map((p) => (
             <Chip
-              key={z}
-              label={CAMPUS_ZONE_METADATA[z].label}
-              selected={zone === z}
-              onPress={() => setZone(z)}
+              key={p.value}
+              label={p.label}
+              selected={campusPersona === p.value}
+              onPress={() => setCampusPersona(p.value)}
             />
           ))}
         </View>
 
+        <Text style={styles.label}>College / Campus / Local Village Location(s) *</Text>
+        <CampusPlacePicker
+          selectedLocations={selectedLocations}
+          onChangeLocations={(next) => {
+            setSelectedLocations(next);
+            if (next[0]) {
+              setCampusName(next[0].college_name ?? next[0].label);
+              setPrimaryCollegeId(next[0].college_id ?? null);
+            }
+          }}
+          onSpotsLoaded={(loadedSpots, colId, colName) => {
+            setSpots(loadedSpots);
+            setPrimaryCollegeId(colId);
+            setCampusName(colName);
+            if (loadedSpots[0]) setSelectedSpotId(loadedSpots[0].id);
+          }}
+        />
+
+        {spots.length > 0 ? (
+          <>
+            <Text style={styles.label}>Official Campus Spot ({campusName})</Text>
+            <View style={styles.chips}>
+              {spots.map((spot) => (
+                <Chip
+                  key={spot.id}
+                  label={spot.name}
+                  selected={selectedSpotId === spot.id}
+                  onPress={() => setSelectedSpotId(spot.id)}
+                />
+              ))}
+            </View>
+          </>
+        ) : (
+          <>
+            <Text style={styles.label}>Usual Campus Spot</Text>
+            <View style={styles.chips}>
+              {(Object.keys(CAMPUS_ZONE_METADATA) as CampusZone[]).map((z) => (
+                <Chip
+                  key={z}
+                  label={CAMPUS_ZONE_METADATA[z].label}
+                  selected={zone === z}
+                  onPress={() => setZone(z)}
+                />
+              ))}
+            </View>
+          </>
+        )}
+
         <TextField
-          label="Department / Batch (Optional)"
+          label={campusPersona === 'student' ? 'Department / Batch (Optional)' : 'Department / Cabin (Optional)'}
           value={dept}
           onChangeText={setDept}
-          placeholder="e.g., B.Tech CSE 3rd Year"
+          placeholder={campusPersona === 'student' ? 'e.g., B.Tech CSE 3rd Year' : 'e.g., Physics Block'}
         />
 
         <TextField

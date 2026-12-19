@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
   BUDGET_BAND_PAISE_RANGES,
   CAMPUS_ZONE_METADATA,
   type BudgetBand,
+  type CampusPersona,
+  type CampusSpot,
   type CampusZone,
+  type SelectedLocation,
 } from '@bell2bite/contracts';
 import { Bell2BiteApiError } from '@bell2bite/api-client';
 import { colors, radii, spacing, typography } from '@bell2bite/design-tokens';
@@ -28,10 +32,13 @@ import {
   StatusPill,
   TextField,
 } from '@bell2bite/mobile-ui';
+import { CampusPlacePicker } from '../../src/components/CampusPlacePicker';
 import { useAuthActions } from '../../src/hooks/useAuthSession';
 import {
   useBlocksQuery,
+  useCollegeSpotsQuery,
   useMeQuery,
+  useMyOrdersQuery,
   useUnblockUserMutation,
   useUpdateConsentMutation,
   useUpdatePreferencesMutation,
@@ -39,12 +46,20 @@ import {
 import { useNetworkStatus } from '../../src/hooks/useNetworkStatus';
 import { useAppStore } from '../../src/store/app-store';
 
+const PERSONAS: Array<{ value: CampusPersona; label: string }> = [
+  { value: 'student', label: 'Student' },
+  { value: 'teacher', label: 'Teacher / Faculty' },
+  { value: 'staff', label: 'College Staff' },
+];
+
 export default function ProfileSettingsScreen() {
+  const router = useRouter();
   const { isConnected } = useNetworkStatus();
   const { signOut } = useAuthActions();
 
   const meQuery = useMeQuery();
   const blocksQuery = useBlocksQuery();
+  const ordersQuery = useMyOrdersQuery();
   const updatePrefs = useUpdatePreferencesMutation();
   const updateConsent = useUpdateConsentMutation();
   const unblockMutation = useUnblockUserMutation();
@@ -53,7 +68,12 @@ export default function ProfileSettingsScreen() {
   const updateNotificationPrefs = useAppStore((s) => s.updateNotificationPrefs);
 
   const [displayName, setDisplayName] = useState('');
+  const [campusPersona, setCampusPersona] = useState<CampusPersona>('student');
+  const [selectedLocations, setSelectedLocations] = useState<SelectedLocation[]>([]);
+  const [primaryCollegeId, setPrimaryCollegeId] = useState<string | null>(null);
+  const [campusName, setCampusName] = useState<string | null>(null);
   const [campusZone, setCampusZone] = useState<CampusZone | null>('north_quad');
+  const [loadedSpots, setLoadedSpots] = useState<CampusSpot[]>([]);
   const [budgetBand, setBudgetBand] = useState<BudgetBand>('100_200');
   const [maxRupeesText, setMaxRupeesText] = useState('180');
   const [cuisines, setCuisines] = useState<string[]>([]);
@@ -65,9 +85,16 @@ export default function ProfileSettingsScreen() {
   } | null>(null);
   const [blocksModalOpen, setBlocksModalOpen] = useState(false);
 
+  const collegeSpotsQuery = useCollegeSpotsQuery(primaryCollegeId ?? meQuery.data?.user.primary_college_id);
+  const spots = loadedSpots.length > 0 ? loadedSpots : collegeSpotsQuery.data?.items ?? [];
+
   useEffect(() => {
     if (!meQuery.data) return;
     setDisplayName(meQuery.data.user.display_name);
+    setCampusPersona(meQuery.data.user.campus_persona ?? 'student');
+    setSelectedLocations(meQuery.data.user.selected_locations ?? []);
+    setPrimaryCollegeId(meQuery.data.user.primary_college_id ?? null);
+    setCampusName(meQuery.data.user.campus_name ?? null);
     setCampusZone(meQuery.data.user.campus_zone_id);
     setBudgetBand(meQuery.data.preferences.budget_band);
     setMaxRupeesText(
@@ -97,13 +124,17 @@ export default function ProfileSettingsScreen() {
     try {
       await updatePrefs.mutateAsync({
         display_name: displayName.trim() || undefined,
+        campus_persona: campusPersona,
+        primary_college_id: primaryCollegeId ?? selectedLocations[0]?.college_id ?? null,
+        selected_locations: selectedLocations,
+        campus_name: campusName ?? selectedLocations[0]?.college_name ?? selectedLocations[0]?.label ?? null,
         campus_zone_id: campusZone,
         budget_band: budgetBand,
         max_budget_minor: parsedMax,
         cuisine_preferences: cuisines,
         dietary_preferences: dietary,
       });
-      setSaveNotice('Preferences updated!');
+      setSaveNotice('Preferences & campus locations synced!');
     } catch (err) {
       if (err instanceof Bell2BiteApiError) {
         setSaveErr({ message: err.message, requestId: err.requestId });
@@ -131,9 +162,13 @@ export default function ProfileSettingsScreen() {
       onRefresh={() => void meQuery.refetch()}
     >
       <View style={styles.header}>
-        <Text style={styles.title}>Profile &amp; Food Pass</Text>
+        <Pressable onPress={() => router.back()} style={styles.backRow}>
+          <Ionicons name="arrow-back" size={18} color="#FF5A1F" />
+          <Text style={styles.backLabel}>Back</Text>
+        </Pressable>
+        <Text style={styles.title}>Profile &amp; Campus Locations</Text>
         <Text style={styles.subtitle}>
-          Manage your campus zone, break buffer, and privacy preferences
+          Manage your role, pinned colleges/villages, break buffer, and orders
         </Text>
       </View>
 
@@ -167,7 +202,17 @@ export default function ProfileSettingsScreen() {
               <View style={styles.profileInfo}>
                 <Text style={styles.profileName}>{me.user.display_name}</Text>
                 <View style={styles.badgesRow}>
-                  <StatusPill label={me.user.role} tone="brand" compact />
+                  <StatusPill
+                    label={
+                      campusPersona === 'teacher'
+                        ? 'Teacher / Faculty'
+                        : campusPersona === 'staff'
+                          ? 'College Staff'
+                          : 'Student'
+                    }
+                    tone="brand"
+                    compact
+                  />
                   <StatusPill label={me.user.status} tone="success" compact />
                 </View>
               </View>
@@ -184,7 +229,47 @@ export default function ProfileSettingsScreen() {
               maxLength={60}
             />
 
-            <Text style={styles.groupLabel}>Primary Campus Zone</Text>
+            <Text style={styles.groupLabel}>Campus Role</Text>
+            <View style={styles.chipWrap}>
+              {PERSONAS.map((p) => (
+                <Chip
+                  key={p.value}
+                  label={p.label}
+                  selected={campusPersona === p.value}
+                  onPress={() => setCampusPersona(p.value)}
+                />
+              ))}
+            </View>
+
+            <Text style={styles.groupLabel}>Pinned Campus / Village Locations</Text>
+            <CampusPlacePicker
+              selectedLocations={selectedLocations}
+              onChangeLocations={(next) => {
+                setSelectedLocations(next);
+                if (next[0]) {
+                  setPrimaryCollegeId(next[0].college_id ?? null);
+                  setCampusName(next[0].college_name ?? next[0].label);
+                }
+              }}
+              onSpotsLoaded={(s, colId, colName) => {
+                setLoadedSpots(s);
+                setPrimaryCollegeId(colId);
+                setCampusName(colName);
+              }}
+            />
+
+            {spots.length > 0 ? (
+              <>
+                <Text style={styles.groupLabel}>Official Campus Spots</Text>
+                <View style={styles.chipWrap}>
+                  {spots.map((spot) => (
+                    <StatusPill key={spot.id} label={spot.name} tone="brand" compact />
+                  ))}
+                </View>
+              </>
+            ) : null}
+
+            <Text style={styles.groupLabel}>Default Zone Area</Text>
             <View style={styles.chipWrap}>
               {(Object.keys(CAMPUS_ZONE_METADATA) as CampusZone[]).map((z) => (
                 <Chip
@@ -362,6 +447,38 @@ export default function ProfileSettingsScreen() {
             </View>
           </Card>
 
+          <SectionHeader
+            title="Recent Campus Orders"
+            subtitle="Live auto-synced receipts with Order # & Timestamp"
+          />
+
+          <Card style={styles.sectionCard}>
+            {(ordersQuery.data?.items ?? []).length === 0 ? (
+              <Text style={styles.switchDesc}>No campus orders placed yet.</Text>
+            ) : (
+              (ordersQuery.data?.items ?? []).slice(0, 6).map((ord) => (
+                <View key={ord.id} style={styles.orderRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.switchLabel}>
+                      {ord.order_number || ord.pickup_code} · {ord.venue_name}
+                    </Text>
+                    <Text style={styles.switchDesc}>
+                      {ord.items.map((i) => `${i.qty}× ${i.name}`).join(', ')} · ₹{ord.total_inr}
+                    </Text>
+                    <Text style={styles.orderTime}>
+                      Code {ord.pickup_code} · {formatIsoDateTimeShort(ord.created_at)}
+                    </Text>
+                  </View>
+                  <StatusPill
+                    label={ord.status.replace(/_/g, ' ')}
+                    tone={ord.status === 'ready_for_pickup' ? 'success' : 'brand'}
+                    compact
+                  />
+                </View>
+              ))
+            )}
+          </Card>
+
           <Card style={styles.sectionCard}>
             <Button
               label={`Hidden / Blocked People (${blocksQuery.data?.items.length ?? 0})`}
@@ -418,7 +535,19 @@ export default function ProfileSettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  header: { gap: 2 },
+  header: { gap: 4 },
+  backRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 4 },
+  backLabel: { fontSize: 13, fontWeight: '800', color: '#FF5A1F' },
+  orderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  orderTime: { fontSize: 10.5, fontWeight: '700', color: '#64748B', marginTop: 2 },
   title: { ...typography.h1, color: colors.inkPrimary },
   subtitle: { ...typography.caption, color: colors.inkMuted },
   successCard: {

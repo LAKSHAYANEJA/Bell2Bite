@@ -11,6 +11,7 @@ const mode = ref<Mode>("login");
 const name = ref("");
 const email = ref("");
 const password = ref("");
+const accountType = ref<"vendor" | "university_admin">("vendor");
 const otp = ref("");
 const newPassword = ref("");
 const previewOtp = ref<string | null>(null);
@@ -45,6 +46,7 @@ async function submitRegister() {
       display_name: name.value.trim(),
       email: email.value.trim(),
       password: password.value,
+      account_type: accountType.value,
     });
     previewOtp.value = res.preview_otp ?? null;
     infoMsg.value = res.message;
@@ -200,8 +202,26 @@ async function resendVerification() {
         <!-- Register Form (ONLY Name, Email, Password) -->
         <form v-else-if="mode === 'register'" @submit.prevent="submitRegister" style="display: grid; gap: 14px">
           <p style="margin: 0; font-size: 12px; color: #64748b; font-weight: 600">
-            Enter your name, email &amp; password first. After verifying your email, you’ll enter your Shop, Canteen, or Booth details.
+            Enter your name, email &amp; password first. After verifying, you can search any campus or village address.
           </p>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px">
+            <button
+              type="button"
+              class="btn"
+              :class="accountType === 'vendor' ? 'btn-dark' : 'btn-outline'"
+              @click="accountType = 'vendor'"
+            >
+              Shop / Canteen Owner
+            </button>
+            <button
+              type="button"
+              class="btn"
+              :class="accountType === 'university_admin' ? 'btn-dark' : 'btn-outline'"
+              @click="accountType = 'university_admin'"
+            >
+              University Main Admin
+            </button>
+          </div>
           <div>
             <label class="label">Owner or Manager Name</label>
             <input v-model="name" type="text" required minlength="2" placeholder="e.g., Rajesh Verma" class="input" />

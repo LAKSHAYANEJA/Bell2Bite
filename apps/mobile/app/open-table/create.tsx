@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Controller, useForm } from 'react-hook-form';
@@ -23,6 +23,7 @@ import {
   CAMPUS_ZONE_COORDS,
   CUISINE_OPTIONS,
   getTodayIsoDateInTimezone,
+  haversineDistanceKm,
 } from '@bell2bite/domain';
 import {
   Button,
@@ -35,9 +36,11 @@ import {
 import { CampusAfterClassMap } from '../../src/components/CampusAfterClassMap';
 import { useAnalyticsCapture } from '../../src/hooks/useAnalyticsCapture';
 import {
+  useCollegeSpotsQuery,
   useCreateOpenTableMutation,
   useMeQuery,
   useTimetableQuery,
+  useVenuesQuery,
 } from '../../src/hooks/useBell2BiteQueries';
 
 const CreateFormSchema = z
@@ -73,6 +76,8 @@ export default function CreateOpenTableScreen() {
 
   const meQuery = useMeQuery();
   const timetableQuery = useTimetableQuery();
+  const collegeSpotsQuery = useCollegeSpotsQuery(meQuery.data?.user.primary_college_id);
+  const venuesQuery = useVenuesQuery();
   const createMutation = useCreateOpenTableMutation();
   const { captureEvent } = useAnalyticsCapture(meQuery.data);
   const [submitError, setSubmitError] = useState<{
@@ -81,6 +86,26 @@ export default function CreateOpenTableScreen() {
   } | null>(null);
 
   const timezone = timetableQuery.data?.timezone ?? 'Asia/Kolkata';
+  const spots = collegeSpotsQuery.data?.items ?? [];
+
+  const nearbyVenues = useMemo(() => {
+    const all = (venuesQuery.data?.items ?? [])
+      .map((item) => item.venue)
+      .filter((v) => v.shop_status !== 'permanently_closed');
+    const locs = meQuery.data?.user.selected_locations ?? [];
+    const primaryColId = meQuery.data?.user.primary_college_id;
+    if (locs.length === 0 && !primaryColId) return all;
+    return all.filter((v) => {
+      if (primaryColId && v.college_id === primaryColId) return true;
+      return locs.some((loc) => {
+        if (loc.college_id && v.college_id === loc.college_id) return true;
+        if (v.map_lat != null && v.map_lng != null) {
+          return haversineDistanceKm(loc.lat, loc.lng, v.map_lat, v.map_lng) <= 8;
+        }
+        return false;
+      });
+    });
+  }, [venuesQuery.data, meQuery.data]);
 
   const initialArea = CampusZoneEnum.safeParse(params.area_id).success
     ? (params.area_id as CampusZone)
@@ -94,9 +119,17 @@ export default function CreateOpenTableScreen() {
       : getTodayIsoDateInTimezone(timezone);
 
   const [showOnMap, setShowOnMap] = useState(true);
-  const [pickedCoords, setPickedCoords] = useState<{ lat: number; lng: number }>(
-    () => CAMPUS_ZONE_COORDS[initialArea] ?? CAMPUS_ZONE_COORDS.central_canteen
+  const [targetAudience, setTargetAudience] = useState<'students_primary' | 'all_campus'>(
+    'students_primary'
   );
+  const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
+  const [customSpotName, setCustomSpotName] = useState('');
+  const [partnerVenueId, setPartnerVenueId] = useState<string | null>(null);
+  const [pickedCoords, setPickedCoords] = useState<{ lat: number; lng: number }>(() => {
+    const loc = meQuery.data?.user.selected_locations?.[0];
+    if (loc) return { lat: loc.lat, lng: loc.lng };
+    return CAMPUS_ZONE_COORDS[initialArea] ?? CAMPUS_ZONE_COORDS.central_canteen;
+  });
 
   const {
     control,
@@ -147,6 +180,14 @@ export default function CreateOpenTableScreen() {
         show_on_map: showOnMap,
         map_lat: showOnMap ? pickedCoords.lat : null,
         map_lng: showOnMap ? pickedCoords.lng : null,
+        college_id: meQuery.data?.user.primary_college_id ?? null,
+        campus_spot_id: selectedSpotId,
+        custom_spot_name:
+          customSpotName.trim() ||
+          spots.find((s) => s.id === selectedSpotId)?.name ||
+          null,
+        target_audience: targetAudience,
+        partner_venue_id: partnerVenueId,
       });
 
       void captureEvent({
@@ -241,6 +282,75 @@ export default function CreateOpenTableScreen() {
         </View>
       </View>
 
+      <Text style={styles.groupLabel}>Who Can Join</Text>
+      <View style={styles.chipWrap}>
+        <Chip
+          label="Students Focused"
+          selected={targetAudience === 'students_primary'}
+          onPress={() => setTargetAudience('students_primary')}
+        />
+        <Chip
+          label="All Campus (incl. Teachers)"
+          selected={targetAudience === 'all_campus'}
+          onPress={() => setTargetAudience('all_campus')}
+        />
+      </View>
+
+      {spots.length > 0 ? (
+        <>
+          <Text style={styles.groupLabel}>Official Campus Spot</Text>
+          <View style={styles.chipWrap}>
+            {spots.map((sp) => (
+              <Chip
+                key={sp.id}
+                label={sp.name}
+                selected={selectedSpotId === sp.id}
+                onPress={() => {
+                  const nextId = selectedSpotId === sp.id ? null : sp.id;
+                  setSelectedSpotId(nextId);
+                  if (nextId) {
+                    setPickedCoords({ lat: sp.map_lat, lng: sp.map_lng });
+                  }
+                }}
+              />
+            ))}
+          </View>
+        </>
+      ) : null}
+
+      <TextField
+        label="Exact Spot Name (Optional)"
+        value={customSpotName}
+        onChangeText={setCustomSpotName}
+        placeholder="e.g. Student Center (StuC), Clock Tower"
+      />
+
+      {nearbyVenues.length > 0 ? (
+        <>
+          <Text style={styles.groupLabel}>Reserve at Campus Shop / Booth (Optional)</Text>
+          <View style={styles.chipWrap}>
+            <Chip
+              label="Self-Hosted Spot"
+              selected={partnerVenueId === null}
+              onPress={() => setPartnerVenueId(null)}
+            />
+            {nearbyVenues.map((v) => (
+              <Chip
+                key={v.id}
+                label={v.name}
+                selected={partnerVenueId === v.id}
+                onPress={() => {
+                  setPartnerVenueId(v.id);
+                  if (v.map_lat != null && v.map_lng != null) {
+                    setPickedCoords({ lat: v.map_lat, lng: v.map_lng });
+                  }
+                }}
+              />
+            ))}
+          </View>
+        </>
+      ) : null}
+
       <Text style={styles.groupLabel}>Campus Zone</Text>
       <Controller
         control={control}
@@ -276,6 +386,8 @@ export default function CreateOpenTableScreen() {
         {showOnMap ? (
           <CampusAfterClassMap
             tables={[]}
+            venues={nearbyVenues}
+            spots={spots}
             selectedTableId={null}
             onSelectTable={() => {}}
             pickerMode

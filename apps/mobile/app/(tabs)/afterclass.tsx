@@ -18,6 +18,7 @@ import {
   formatSlugLabel,
   getJoinRequestStatusPresentation,
   getOpenTableStatusPresentation,
+  haversineDistanceKm,
 } from '@bell2bite/domain';
 import {
   Button,
@@ -32,10 +33,12 @@ import {
 } from '@bell2bite/mobile-ui';
 import { CampusAfterClassMap } from '../../src/components/CampusAfterClassMap';
 import {
+  useCollegeSpotsQuery,
   useMeQuery,
   useOpenTablesQuery,
   useQuickRequestJoinMutation,
   useTimetableQuery,
+  useVenuesQuery,
 } from '../../src/hooks/useBell2BiteQueries';
 import { useNetworkStatus } from '../../src/hooks/useNetworkStatus';
 
@@ -46,6 +49,8 @@ export default function AfterClassScreen() {
   const { isConnected } = useNetworkStatus();
   const meQuery = useMeQuery();
   const timetableQuery = useTimetableQuery();
+  const venuesQuery = useVenuesQuery();
+  const collegeSpotsQuery = useCollegeSpotsQuery(meQuery.data?.user.primary_college_id);
   const quickJoinMutation = useQuickRequestJoinMutation();
 
   const [segment, setSegment] = useState<AfterClassTab>('explore');
@@ -101,24 +106,72 @@ export default function AfterClassScreen() {
     }
   };
 
+  const nearbyVenues = useMemo(() => {
+    const all = (venuesQuery.data?.items ?? [])
+      .map((item) => item.venue)
+      .filter((v) => v.shop_status !== 'permanently_closed');
+    const locs = meQuery.data?.user.selected_locations ?? [];
+    const primaryColId = meQuery.data?.user.primary_college_id;
+    if (locs.length === 0 && !primaryColId) return all;
+    return all.filter((v) => {
+      if (primaryColId && v.college_id === primaryColId) return true;
+      return locs.some((loc) => {
+        if (loc.college_id && v.college_id === loc.college_id) return true;
+        if (v.map_lat != null && v.map_lng != null) {
+          return haversineDistanceKm(loc.lat, loc.lng, v.map_lat, v.map_lng) <= 8;
+        }
+        return false;
+      });
+    });
+  }, [venuesQuery.data, meQuery.data]);
+
+  const spots = collegeSpotsQuery.data?.items ?? [];
+
+  const initials = (meQuery.data?.user.display_name || 'BB')
+    .split(' ')
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
   return (
     <ScreenContainer
       refreshing={tablesQuery.isRefetching}
-      onRefresh={() => void tablesQuery.refetch()}
+      onRefresh={() => {
+        void tablesQuery.refetch();
+        void venuesQuery.refetch();
+      }}
     >
       <View style={styles.canopyHeader}>
         <View style={{ flex: 1 }}>
           <Text style={styles.badge}>AFTERCLASS · LIVE CAMPUS MAP</Text>
           <Text style={styles.title}>Share Meals Between Classes</Text>
           <Text style={styles.subtitle}>
-            Only real students currently hosting appear on the map
+            Real students hosting appear on the map · Teachers &amp; staff welcome too
           </Text>
         </View>
-        <Button
-          label="+ Host Table"
-          onPress={() => router.push('/open-table/create')}
-          style={{ backgroundColor: '#FF5A1F', minHeight: 40, paddingHorizontal: 14 }}
-        />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Button
+            label="+ Host"
+            onPress={() => router.push('/open-table/create')}
+            style={{ backgroundColor: '#FF5A1F', minHeight: 38, paddingHorizontal: 12 }}
+          />
+          <Pressable
+            onPress={() => router.push('/(tabs)/profile')}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 18,
+              backgroundColor: '#FF5A1F',
+              borderWidth: 2,
+              borderColor: '#FFFFFF',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '900', color: '#FFFFFF' }}>{initials}</Text>
+          </Pressable>
+        </View>
       </View>
 
       <DataHonestyBanner state={cacheBanner} />
@@ -132,6 +185,8 @@ export default function AfterClassScreen() {
       {/* Interactive Real-User Campus Map */}
       <CampusAfterClassMap
         tables={realTables}
+        venues={nearbyVenues}
+        spots={spots}
         selectedTableId={selectedTable?.id ?? null}
         onSelectTable={(tbl) => setSelectedTable(tbl)}
       />
@@ -245,10 +300,43 @@ export default function AfterClassScreen() {
                   </Text>
 
                   <View style={styles.tagRow}>
-                    <StatusPill label={table.area_label} tone="neutral" compact />
+                    <StatusPill label={table.custom_spot_name || table.area_label} tone="neutral" compact />
                     <StatusPill label={formatSlugLabel(table.cuisine)} tone="neutral" compact />
                     <StatusPill label={formatBudgetBand(table.budget_band)} tone="neutral" compact />
+                    {table.target_audience === 'all_campus' ? (
+                      <StatusPill label="All Campus" tone="brand" compact />
+                    ) : null}
                   </View>
+
+                  {table.partner_venue_name ? (
+                    <View style={{ marginTop: 4, gap: 3 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#160B3B' }}>
+                          Reserved: {table.partner_venue_name}
+                        </Text>
+                        <StatusPill
+                          label={
+                            table.partner_ack_status === 'pending'
+                              ? 'Awaiting Shop'
+                              : `Partner ${table.partner_ack_status ?? 'none'}`
+                          }
+                          tone={
+                            table.partner_ack_status === 'accepted'
+                              ? 'success'
+                              : table.partner_ack_status === 'declined'
+                                ? 'danger'
+                                : 'warning'
+                          }
+                          compact
+                        />
+                      </View>
+                      {table.partner_ack_status === 'declined' && table.partner_decline_reason ? (
+                        <Text style={{ fontSize: 11, color: '#B91C1C', fontWeight: '700' }}>
+                          Reason: {table.partner_decline_reason}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : null}
 
                   <View style={styles.capacityRow}>
                     <Text style={styles.seatsText}>

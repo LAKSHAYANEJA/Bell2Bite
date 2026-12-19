@@ -44,3 +44,12 @@ jest.mock('expo-constants', () => ({
     },
   },
 }));
+
+jest.mock('expo-location', () => ({
+  requestForegroundPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
+  getCurrentPositionAsync: jest.fn(async () => ({
+    coords: { latitude: 12.9716, longitude: 77.5946 },
+  })),
+  getLastKnownPositionAsync: jest.fn(async () => null),
+  Accuracy: { Balanced: 3, High: 4 },
+}));

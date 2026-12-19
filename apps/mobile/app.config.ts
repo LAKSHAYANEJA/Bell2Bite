@@ -49,10 +49,13 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       bundleIdentifier: 'app.bell2bite.mobile',
       infoPlist: {
         ITSAppUsesNonExemptEncryption: false,
+        NSLocationWhenInUseUsageDescription:
+          'Bell2Bite uses your location on first tap to auto-detect your college or village food spots and campus meetup pin.',
       },
     },
     android: {
       package: 'app.bell2bite.mobile',
+      permissions: ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION'],
       adaptiveIcon: {
         foregroundImage: './assets/adaptive-icon.png',
         backgroundColor: '#D95D24',
@@ -65,6 +68,13 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     plugins: [
       'expo-router',
       'expo-secure-store',
+      [
+        'expo-location',
+        {
+          locationWhenInUsePermission:
+            'Allow Bell2Bite to detect your campus or village food spots in one tap.',
+        },
+      ],
       [
         'expo-splash-screen',
         {

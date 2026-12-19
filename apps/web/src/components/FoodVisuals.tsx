@@ -160,14 +160,19 @@ export function BreakFitMeter({
 
   const spare = usableMinutes - etaMinutes;
   const fillPct = usableMinutes > 0 ? Math.min(100, Math.round((etaMinutes / usableMinutes) * 100)) : 100;
+  const endText = nextClassTime === "Done" ? "22:00" : nextClassTime;
 
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between text-[11px] font-semibold">
         <span className={fitsWindow ? "text-[#0b132b]" : "text-orange-600"}>
-          {fitsWindow ? `+${spare}m spare to eat` : `Needs ${Math.abs(spare)}m more`}
+          {fitsWindow
+            ? spare >= 120
+              ? `Ready in ${etaMinutes}m · Fits evening gap`
+              : `+${spare}m spare to eat`
+            : `Needs ${Math.abs(spare)}m more`}
         </span>
-        <span className="text-slate-400">before {nextClassTime}</span>
+        <span className="text-slate-400">until {endText}</span>
       </div>
       <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
         <div

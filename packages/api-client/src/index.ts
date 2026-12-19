@@ -7,10 +7,13 @@ import {
   AuthSessionResponseSchema,
   BlockEntrySchema,
   CampusOrderSchema,
+  CampusSpotSchema,
+  CollegeSummarySchema,
   CompleteOnboardingRequestSchema,
   CraveGraphInsightsResponseSchema,
   CreateBlockRequestSchema,
   CreateCampusOrderRequestSchema,
+  CreateCampusSpotRequestSchema,
   CreateJoinRequestSchema,
   CreateOpenTableRequestSchema,
   CreateReportRequestSchema,
@@ -26,13 +29,18 @@ import {
   LoginPasswordRequestSchema,
   MealWindowsResponseSchema,
   MeResponseSchema,
+  NotificationsListResponseSchema,
   OpenTableDetailSchema,
   OpenTableListResponseSchema,
+  OpenTablePublicSummarySchema,
+  PartnerTableReservationDecisionRequestSchema,
+  PlaceSearchCandidateSchema,
   PutTimetableRequestSchema,
   RegisterAccountRequestSchema,
   RegisterAccountResponseSchema,
   ResendOtpRequestSchema,
   ResetPasswordWithOtpRequestSchema,
+  ResolveCollegeRequestSchema,
   TimetableResponseSchema,
   UpdateCampusOrderStatusRequestSchema,
   UpdateConsentRequestSchema,
@@ -702,6 +710,88 @@ export function createBell2BiteClient(config: ApiClientConfig) {
         request<void>({
           method: 'DELETE',
           path: `/v1/vendor/staff/${encodeURIComponent(staffId)}`,
+        }),
+      decideTableReservation: (
+        tableId: string,
+        input: z.infer<typeof PartnerTableReservationDecisionRequestSchema>
+      ) => {
+        const payload = PartnerTableReservationDecisionRequestSchema.parse(input);
+        return request({
+          method: 'POST',
+          path: `/v1/vendor/reservations/${encodeURIComponent(tableId)}/decision`,
+          body: payload,
+          schema: OpenTablePublicSummarySchema,
+        });
+      },
+    },
+
+    places: {
+      search: (q: string, coords?: { lat: number; lng: number }) =>
+        request({
+          method: 'GET',
+          path: '/v1/places/search',
+          query: { q, ...(coords ?? {}) },
+          schema: z.object({ items: z.array(PlaceSearchCandidateSchema) }),
+        }),
+      reverse: (lat: number, lng: number) =>
+        request({
+          method: 'GET',
+          path: '/v1/places/reverse',
+          query: { lat, lng },
+          schema: z.object({ item: PlaceSearchCandidateSchema.nullable() }),
+        }),
+    },
+
+    colleges: {
+      resolve: (input: z.infer<typeof ResolveCollegeRequestSchema>) => {
+        const payload = ResolveCollegeRequestSchema.parse(input);
+        return request({
+          method: 'POST',
+          path: '/v1/colleges/resolve',
+          body: payload,
+          schema: CollegeSummarySchema,
+        });
+      },
+      listSpots: (collegeId: string) =>
+        request({
+          method: 'GET',
+          path: `/v1/colleges/${encodeURIComponent(collegeId)}/spots`,
+          schema: z.object({ items: z.array(CampusSpotSchema) }),
+        }),
+      addSpot: (collegeId: string, input: z.infer<typeof CreateCampusSpotRequestSchema>) => {
+        const payload = CreateCampusSpotRequestSchema.parse(input);
+        return request({
+          method: 'POST',
+          path: `/v1/colleges/${encodeURIComponent(collegeId)}/spots`,
+          body: payload,
+          schema: CampusSpotSchema,
+        });
+      },
+      deleteSpot: (collegeId: string, spotId: string) =>
+        request<void>({
+          method: 'DELETE',
+          path: `/v1/colleges/${encodeURIComponent(collegeId)}/spots/${encodeURIComponent(spotId)}`,
+        }),
+    },
+
+    notifications: {
+      list: () =>
+        request({
+          method: 'GET',
+          path: '/v1/notifications',
+          schema: NotificationsListResponseSchema,
+        }),
+      markRead: (notificationId: string) =>
+        request<{ ok: boolean }>({
+          method: 'POST',
+          path: `/v1/notifications/${encodeURIComponent(notificationId)}/read`,
+          schema: z.object({ ok: z.boolean() }),
+        }),
+      markAllRead: () =>
+        request<{ ok: boolean }>({
+          method: 'POST',
+          path: '/v1/notifications/read-all',
+          schema: z.object({ ok: z.boolean() }),
         }),
     },
   };

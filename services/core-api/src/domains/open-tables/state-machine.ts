@@ -31,6 +31,14 @@ export interface OpenTableRecord {
   map_lat?: number | null;
   map_lng?: number | null;
   is_demo?: boolean;
+  college_id?: string | null;
+  campus_spot_id?: string | null;
+  custom_spot_name?: string | null;
+  target_audience?: 'students_primary' | 'all_campus';
+  partner_venue_id?: string | null;
+  partner_venue_name?: string | null;
+  partner_ack_status?: 'none' | 'pending' | 'acknowledged' | 'accepted' | 'declined';
+  partner_decline_reason?: string | null;
   created_at: Date;
 }
 
@@ -255,6 +263,14 @@ export function projectOpenTableSummary(
     ...(table.map_lat !== undefined ? { map_lat: table.map_lat } : {}),
     ...(table.map_lng !== undefined ? { map_lng: table.map_lng } : {}),
     ...(table.is_demo !== undefined ? { is_demo: table.is_demo } : {}),
+    ...(table.college_id !== undefined ? { college_id: table.college_id } : {}),
+    ...(table.campus_spot_id !== undefined ? { campus_spot_id: table.campus_spot_id } : {}),
+    ...(table.custom_spot_name !== undefined ? { custom_spot_name: table.custom_spot_name } : {}),
+    ...(table.target_audience !== undefined ? { target_audience: table.target_audience } : {}),
+    ...(table.partner_venue_id !== undefined ? { partner_venue_id: table.partner_venue_id } : {}),
+    ...(table.partner_venue_name !== undefined ? { partner_venue_name: table.partner_venue_name } : {}),
+    ...(table.partner_ack_status !== undefined ? { partner_ack_status: table.partner_ack_status } : {}),
+    ...(table.partner_decline_reason !== undefined ? { partner_decline_reason: table.partner_decline_reason } : {}),
     created_at: table.created_at.toISOString(),
   };
 }

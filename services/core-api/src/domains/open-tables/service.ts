@@ -32,6 +32,8 @@ import {
   type JoinRequestRecord,
   type OpenTableRecord,
 } from './state-machine.js';
+import { liveSyncBus } from '../notifications/bus.js';
+import { createNotification } from '../notifications/service.js';
 
 export interface ListOpenTablesFilters {
   date?: string;
@@ -136,10 +138,15 @@ export async function listOpenTables(
       t.start_at, t.end_at, t.expires_at, t.area_id, t.area_label,
       t.cuisine, t.budget_band, t.capacity, t.accepted_guest_count,
       t.visibility, t.house_rules, t.venue_note, t.status,
-      t.show_on_map, t.map_lat, t.map_lng, t.is_demo, t.created_at,
+      t.show_on_map, t.map_lat, t.map_lng, t.is_demo,
+      t.college_id, t.campus_spot_id, t.custom_spot_name, t.target_audience,
+      t.partner_venue_id, pv.name AS partner_venue_name,
+      t.partner_ack_status, t.partner_decline_reason,
+      t.created_at,
       jr.status AS viewer_request_status
     FROM open_tables t
     JOIN users u ON u.id = t.host_user_id
+    LEFT JOIN vendor_venues pv ON pv.id = t.partner_venue_id
     LEFT JOIN join_requests jr
       ON jr.open_table_id = t.id AND jr.requester_id = $1
     WHERE ${whereSql}
@@ -180,9 +187,14 @@ export async function getOpenTableDetail(
       t.start_at, t.end_at, t.expires_at, t.area_id, t.area_label,
       t.cuisine, t.budget_band, t.capacity, t.accepted_guest_count,
       t.visibility, t.house_rules, t.venue_note, t.status,
-      t.show_on_map, t.map_lat, t.map_lng, t.is_demo, t.created_at
+      t.show_on_map, t.map_lat, t.map_lng, t.is_demo,
+      t.college_id, t.campus_spot_id, t.custom_spot_name, t.target_audience,
+      t.partner_venue_id, pv.name AS partner_venue_name,
+      t.partner_ack_status, t.partner_decline_reason,
+      t.created_at
     FROM open_tables t
     JOIN users u ON u.id = t.host_user_id
+    LEFT JOIN vendor_venues pv ON pv.id = t.partner_venue_id
     WHERE t.id = $1
   `,
     [tableId]
@@ -250,22 +262,28 @@ export async function createOpenTable(
   const mapLng = showOnMap ? (input.map_lng ?? defaultCoord.lng) : null;
 
   const tableId = await db.withTransaction(async (client) => {
-    const hostInfo = await client.query<{ is_demo: boolean }>(
-      `SELECT COALESCE(is_demo, false) OR auth_subject LIKE 'demo:%' AS is_demo FROM users WHERE id = $1`,
+    const hostInfo = await client.query<{ is_demo: boolean; display_name: string }>(
+      `SELECT COALESCE(is_demo, false) OR auth_subject LIKE 'demo:%' AS is_demo, display_name FROM users WHERE id = $1`,
       [hostUserId]
     );
     const hostIsDemo = hostInfo.rows[0]?.is_demo ?? false;
+    const areaLabel = input.custom_spot_name?.trim() || (AREA_LABELS[input.area_id] ?? input.area_id);
+    const partnerAck = input.partner_venue_id ? 'pending' : 'none';
 
     const res = await client.query<{ id: string }>(
       `
       INSERT INTO open_tables (
         host_user_id, title, start_at, end_at, expires_at, area_id, area_label,
         cuisine, budget_band, capacity, visibility, house_rules, venue_note, status,
-        show_on_map, map_lat, map_lng, is_demo
+        show_on_map, map_lat, map_lng, is_demo,
+        college_id, campus_spot_id, custom_spot_name, target_audience,
+        partner_venue_id, partner_ack_status
       ) VALUES (
         $1, $2, $3::timestamptz, $4::timestamptz, $5::timestamptz, $6, $7,
         $8, $9::budget_band, $10, $11::open_table_visibility, $12, $13, 'open',
-        $14, $15, $16, $17
+        $14, $15, $16, $17,
+        $18::uuid, $19::uuid, $20, $21,
+        $22::uuid, $23
       )
       RETURNING id
     `,
@@ -276,7 +294,7 @@ export async function createOpenTable(
         endDate ? endDate.toISOString() : null,
         expiresAt.toISOString(),
         input.area_id,
-        AREA_LABELS[input.area_id] ?? input.area_id,
+        areaLabel,
         input.cuisine,
         input.budget_band,
         input.capacity,
@@ -287,6 +305,12 @@ export async function createOpenTable(
         mapLat,
         mapLng,
         hostIsDemo,
+        input.college_id ?? null,
+        input.campus_spot_id ?? null,
+        input.custom_spot_name ?? null,
+        input.target_audience ?? 'students_primary',
+        input.partner_venue_id ?? null,
+        partnerAck,
       ]
     );
 
@@ -305,6 +329,38 @@ export async function createOpenTable(
     );
     return id;
   });
+
+  if (input.partner_venue_id) {
+    const venueOwners = await db.query<{ user_id: string | null; owner_user_id: string; venue_name: string }>(
+      `SELECT v.owner_user_id, v.name AS venue_name, s.user_id
+       FROM vendor_venues v
+       LEFT JOIN vendor_staff_rights s ON s.venue_id = v.id AND s.user_id IS NOT NULL
+       WHERE v.id = $1`,
+      [input.partner_venue_id]
+    );
+    if (venueOwners.rows[0]) {
+      const recipients = Array.from(
+        new Set([
+          venueOwners.rows[0].owner_user_id,
+          ...venueOwners.rows.map((r) => r.user_id).filter((x): x is string => Boolean(x)),
+        ])
+      );
+      for (const uid of recipients) {
+        void createNotification(db, {
+          recipientUserId: uid,
+          category: 'afterclass_request',
+          title: `Table Reservation: ${input.title}`,
+          body: `${input.capacity} seats requested for ${startDate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`,
+          payload: { table_id: tableId, venue_id: input.partner_venue_id },
+          sseEvent: 'afterclass_sync',
+        });
+      }
+    }
+  }
+
+  if (input.college_id) {
+    liveSyncBus.emitToCollege(input.college_id, 'afterclass_sync', { table_id: tableId });
+  }
 
   await cache.delPrefix('open_tables:');
   return getOpenTableDetail(db, hostUserId, tableId);
@@ -439,6 +495,20 @@ export async function createJoinRequest(
     [requestId]
   );
   const r = out.rows[0];
+  const hostInfo = await db.query<{ host_user_id: string; title: string }>(
+    `SELECT host_user_id, title FROM open_tables WHERE id = $1`,
+    [tableId]
+  );
+  if (hostInfo.rows[0]) {
+    void createNotification(db, {
+      recipientUserId: hostInfo.rows[0].host_user_id,
+      category: 'afterclass_request',
+      title: `${r.requester_display_name} wants to join "${hostInfo.rows[0].title}"`,
+      body: r.note ? `Note: "${r.note}"` : 'Tap AfterClass to accept or decline.',
+      payload: { table_id: tableId, request_id: r.id },
+      sseEvent: 'afterclass_sync',
+    });
+  }
   return {
     id: r.id,
     open_table_id: r.open_table_id,
@@ -538,6 +608,26 @@ export async function decideJoinRequest(
     [requestId]
   );
   const r = out.rows[0];
+  if (input.decision === 'accept' || input.decision === 'decline') {
+    const tInfo = await db.query<{ title: string }>(
+      `SELECT title FROM open_tables WHERE id = $1`,
+      [tableId]
+    );
+    void createNotification(db, {
+      recipientUserId: r.requester_id,
+      category: 'afterclass_decision',
+      title:
+        input.decision === 'accept'
+          ? `Spot confirmed for "${tInfo.rows[0]?.title ?? 'AfterClass table'}"!`
+          : `Request update for "${tInfo.rows[0]?.title ?? 'AfterClass table'}"`,
+      body:
+        input.decision === 'accept'
+          ? 'Exact meetup details and venue spot are unlocked for you.'
+          : 'The host declined this request — check other open tables on the map!',
+      payload: { table_id: tableId, decision: input.decision },
+      sseEvent: 'afterclass_sync',
+    });
+  }
   return {
     id: r.id,
     open_table_id: r.open_table_id,

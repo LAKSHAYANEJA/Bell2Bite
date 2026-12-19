@@ -5,11 +5,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import fixtures from "../contracts/fixtures.json";
 import type {
   CampusOrderRecord,
+  CampusPersona,
+  CampusSpot,
+  CollegeSummary,
   CraveGraphInsight,
   FoodCandidate,
   MealWindow,
+  NotificationItem,
   OpenTable,
+  PlaceCandidate,
   RankedFoodCandidate,
+  SelectedLocation,
   TimetableSlot,
   UserProfile,
   VendorMenuItemPublic,
@@ -76,6 +82,9 @@ export interface RegisterStepResult {
 
 export interface OnboardingPayload {
   campus_name: string;
+  campus_persona?: CampusPersona;
+  primary_college_id?: string | null;
+  selected_locations?: SelectedLocation[];
   campus_zone_id: string;
   department_or_batch?: string;
   phone?: string;
@@ -108,6 +117,17 @@ interface Bell2BiteContextValue {
   blockedHosts: string[];
   tray: TrayItem[];
   dishRatings: Record<string, DishRatingInfo>;
+  notifications: NotificationItem[];
+  unreadNotificationsCount: number;
+  liveToastNotification: NotificationItem | null;
+  dismissLiveToast: () => void;
+  markNotificationRead: (id: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
+  collegeSpots: CampusSpot[];
+  fetchCollegeSpots: (collegeId: string) => Promise<CampusSpot[]>;
+  searchPlaces: (q: string, coords?: { lat: number; lng: number }) => Promise<PlaceCandidate[]>;
+  reversePlace: (lat: number, lng: number) => Promise<PlaceCandidate | null>;
+  resolveCollege: (candidate: PlaceCandidate) => Promise<CollegeSummary>;
   addToTray: (candidate: FoodCandidate, dish: FoodCandidate["menu_highlights"][number]) => void;
   updateTrayQty: (dishId: string, delta: number) => void;
   clearTray: () => void;
@@ -143,6 +163,11 @@ interface Bell2BiteContextValue {
     show_on_map?: boolean;
     map_lat?: number;
     map_lng?: number;
+    college_id?: string | null;
+    campus_spot_id?: string | null;
+    custom_spot_name?: string | null;
+    target_audience?: "students_primary" | "all_campus";
+    partner_venue_id?: string | null;
   }) => Promise<{ ok: boolean; message: string }>;
   requestJoinTable: (tableId: string, note: string) => Promise<{ ok: boolean; message: string }>;
   decideJoinRequest: (
@@ -163,7 +188,12 @@ interface Bell2BiteContextValue {
     cuisine?: string;
     vegOnly?: boolean;
   }) => Promise<{ ranked: RankedFoodCandidate[] }>;
-  registerAccount: (input: { display_name: string; email: string; password: string }) => Promise<RegisterStepResult>;
+  registerAccount: (input: {
+    display_name: string;
+    email: string;
+    password: string;
+    account_type?: CampusPersona;
+  }) => Promise<RegisterStepResult>;
   resendOtp: (email: string, purpose: "signup_verify" | "password_reset") => Promise<RegisterStepResult>;
   verifyEmailOtp: (email: string, otp: string) => Promise<UserProfile>;
   loginWithPassword: (email: string, password: string) => Promise<UserProfile>;
@@ -352,6 +382,9 @@ function mapServerUserToProfile(meRes: CoreMeResponse): UserProfile {
     onboarding_completed: meRes.user.onboarding_completed ?? false,
     campus: meRes.user.campus_name || zoneToLabel(meRes.user.campus_zone_id),
     campus_name: meRes.user.campus_name ?? null,
+    campus_persona: meRes.user.campus_persona ?? "student",
+    primary_college_id: meRes.user.primary_college_id ?? null,
+    selected_locations: Array.isArray(meRes.user.selected_locations) ? meRes.user.selected_locations : [],
     department_or_batch: meRes.user.department_or_batch ?? null,
     phone: meRes.user.phone ?? null,
     campus_zone_id: meRes.user.campus_zone_id,
@@ -410,18 +443,22 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
 
   const [tray, setTray] = useState<TrayItem[]>([]);
   const [dishRatings, setDishRatings] = useState<Record<string, DishRatingInfo>>(DEFAULT_DISH_RATINGS);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
+  const [liveToastNotification, setLiveToastNotification] = useState<NotificationItem | null>(null);
+  const [collegeSpots, setCollegeSpots] = useState<CampusSpot[]>([]);
 
-  const loadFromServer = useCallback(async (baseUrl: string, bearer: string, dateStr: string) => {
-    setLoadingData(true);
+  const loadFromServer = useCallback(async (baseUrl: string, bearer: string, dateStr: string, silent = false) => {
+    if (!silent) setLoadingData(true);
     try {
-      const [meRes, ttRes, mwRes, discRes, cgRes, venuesRes, ordersRes] = await Promise.all([
+      const [meRes, ttRes, mwRes, discRes, cgRes, ordersRes, notifRes] = await Promise.all([
         coreApiFetch<CoreMeResponse>(baseUrl, "/v1/me", { token: bearer }),
         coreApiFetch<CoreTimetableResponse>(baseUrl, "/v1/timetable", { token: bearer }),
         coreApiFetch<CoreMealWindowsResponse>(baseUrl, `/v1/meal-windows?date=${encodeURIComponent(dateStr)}`, { token: bearer }),
         coreApiFetch<CoreDiscoveryResponse>(baseUrl, `/v1/discovery/restaurants?date=${encodeURIComponent(dateStr)}`, { token: bearer }),
         coreApiFetch<CoreCraveGraphResponse>(baseUrl, "/v1/cravegraph/insights?period=2026-W51&include_synthetic=true", { token: bearer }),
-        coreApiFetch<{ items: Array<{ venue: VendorVenuePublic; menu_items: VendorMenuItemPublic[] }> }>(baseUrl, "/v1/venues").catch(() => ({ items: [] })),
         coreApiFetch<{ items: CampusOrderRecord[] }>(baseUrl, "/v1/orders/me", { token: bearer }).catch(() => ({ items: [] })),
+        coreApiFetch<{ items: NotificationItem[]; unread_count: number }>(baseUrl, "/v1/notifications", { token: bearer }).catch(() => ({ items: [], unread_count: 0 })),
       ]);
 
       const mappedProfile = mapServerUserToProfile(meRes);
@@ -431,6 +468,39 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
       setTimetableTimezone(ttRes.timezone || "Asia/Kolkata");
       setTimetableMinWindow(ttRes.min_window_minutes || 15);
       setTimetableVersion(ttRes.timetable_version);
+      setNotifications(notifRes.items);
+      setUnreadNotificationsCount(notifRes.unread_count);
+
+      const collegeIds = Array.from(
+        new Set(
+          [
+            mappedProfile.primary_college_id,
+            ...(mappedProfile.selected_locations ?? []).map((l) => l.college_id),
+          ].filter((x): x is string => Boolean(x))
+        )
+      );
+      const firstCoord = mappedProfile.selected_locations?.[0] ?? null;
+      const venueQuery = new URLSearchParams();
+      if (collegeIds.length > 0) venueQuery.set("college_ids", collegeIds.join(","));
+      if (firstCoord) {
+        venueQuery.set("lat", String(firstCoord.lat));
+        venueQuery.set("lng", String(firstCoord.lng));
+      }
+
+      const [venuesRes, spotsRes] = await Promise.all([
+        coreApiFetch<{ items: Array<{ venue: VendorVenuePublic; menu_items: VendorMenuItemPublic[] }> }>(
+          baseUrl,
+          `/v1/venues${venueQuery.toString() ? `?${venueQuery.toString()}` : ""}`
+        ).catch(() => ({ items: [] })),
+        mappedProfile.primary_college_id
+          ? coreApiFetch<{ items: CampusSpot[] }>(
+              baseUrl,
+              `/v1/colleges/${encodeURIComponent(mappedProfile.primary_college_id)}/spots`
+            ).catch(() => ({ items: [] }))
+          : Promise.resolve({ items: [] }),
+      ]);
+
+      setCollegeSpots(spotsRes.items);
 
       const mappedWindows = mapCoreMealWindows(mwRes);
       setBackendMealWindows(mappedWindows);
@@ -445,7 +515,7 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
 
       setBackendCandidates(
         discRes.items.map((item, idx) =>
-          mapCoreDiscoveryItem(item, idx, usableMinutes, venueByCandId.get(item.candidate_id))
+          mapCoreDiscoveryItem(item, idx, usableMinutes, venueByCandId.get(item.candidate_id), firstCoord)
         )
       );
 
@@ -551,6 +621,38 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
   }, [selectedDate]);
 
   useEffect(() => {
+    if (!token || authStatus !== "authenticated" || !coreApiUrl) return;
+    const stream = new EventSource(
+      `${coreApiUrl.replace(/\/+$/, "")}/v1/events/stream?token=${encodeURIComponent(token)}`
+    );
+    const silentSync = () => {
+      void loadFromServer(coreApiUrl, token, selectedDate, true).catch(() => undefined);
+    };
+
+    stream.addEventListener("notification", (ev) => {
+      try {
+        const n = JSON.parse((ev as MessageEvent).data) as NotificationItem;
+        setLiveToastNotification(n);
+        setNotifications((prev) => [n, ...prev.filter((p) => p.id !== n.id)]);
+        setUnreadNotificationsCount((c) => c + 1);
+      } catch {
+        // ignore
+      }
+      silentSync();
+    });
+    stream.addEventListener("order_sync", silentSync);
+    stream.addEventListener("afterclass_sync", silentSync);
+    stream.addEventListener("campus_sync", silentSync);
+    stream.addEventListener("venue_sync", silentSync);
+
+    const poll = setInterval(silentSync, 20_000);
+    return () => {
+      stream.close();
+      clearInterval(poll);
+    };
+  }, [token, authStatus, coreApiUrl, selectedDate, loadFromServer]);
+
+  useEffect(() => {
     try {
       localStorage.setItem(TRAY_STORAGE_KEY, JSON.stringify(tray));
     } catch {
@@ -568,10 +670,15 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
     [coreApiUrl, loadFromServer, selectedDate]
   );
 
-  const registerAccount = async (input: { display_name: string; email: string; password: string }) => {
+  const registerAccount = async (input: {
+    display_name: string;
+    email: string;
+    password: string;
+    account_type?: CampusPersona;
+  }) => {
     return coreApiFetch<RegisterStepResult>(coreApiUrl, "/v1/auth/register", {
       method: "POST",
-      body: { ...input, account_type: "student" },
+      body: { ...input, account_type: input.account_type ?? "student" },
     });
   };
 
@@ -620,7 +727,16 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
       token,
       body: {
         campus_name: payload.campus_name,
-        campus_zone_id: payload.campus_zone_id,
+        campus_persona: payload.campus_persona ?? "student",
+        primary_college_id: payload.primary_college_id ?? null,
+        selected_locations: payload.selected_locations ?? [],
+        campus_zone_id: (
+          ["south_gate", "north_quad", "central_canteen", "engineering_block", "hostel_zone", "library_plaza"].includes(
+            payload.campus_zone_id
+          )
+            ? payload.campus_zone_id
+            : "central_canteen"
+        ),
         department_or_batch: payload.department_or_batch || null,
         phone: payload.phone || null,
         budget_band: inrToBudgetBand(payload.budget_band_inr),
@@ -662,9 +778,8 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
   );
 
   const candidates = useMemo(() => {
-    if (backendCandidates) return backendCandidates;
-    return deterministicRankFallback(activeWindow, profile, {}, fixtures.candidates as FoodCandidate[]);
-  }, [backendCandidates, activeWindow, profile]);
+    return backendCandidates ?? [];
+  }, [backendCandidates]);
 
   const addTimetableSlot = async (slot: Omit<TimetableSlot, "id">) => {
     if (!token) return;
@@ -730,7 +845,18 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
 
     const prefBody: Record<string, unknown> = {};
     if (patch.display_name !== undefined) prefBody.display_name = patch.display_name;
-    if (patch.campus_zone_id !== undefined) prefBody.campus_zone_id = patch.campus_zone_id;
+    if (patch.campus_name !== undefined) prefBody.campus_name = patch.campus_name;
+    if (patch.campus_persona !== undefined) prefBody.campus_persona = patch.campus_persona;
+    if (patch.department_or_batch !== undefined) prefBody.department_or_batch = patch.department_or_batch;
+    if (patch.primary_college_id !== undefined) prefBody.primary_college_id = patch.primary_college_id;
+    if (patch.selected_locations !== undefined) prefBody.selected_locations = patch.selected_locations;
+    if (patch.campus_zone_id !== undefined) {
+      prefBody.campus_zone_id = ["south_gate", "north_quad", "central_canteen", "engineering_block", "hostel_zone", "library_plaza"].includes(
+        patch.campus_zone_id ?? ""
+      )
+        ? patch.campus_zone_id
+        : "central_canteen";
+    }
     if (patch.favorite_cuisines !== undefined) {
       prefBody.cuisine_preferences = patch.favorite_cuisines.map(cuisineLabelToSlug);
     }
@@ -813,6 +939,11 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
     show_on_map?: boolean;
     map_lat?: number;
     map_lng?: number;
+    college_id?: string | null;
+    campus_spot_id?: string | null;
+    custom_spot_name?: string | null;
+    target_audience?: "students_primary" | "all_campus";
+    partner_venue_id?: string | null;
   }) => {
     if (!token) return { ok: false, message: "Please sign in to host a table." };
     try {
@@ -823,7 +954,7 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
         body: {
           title: input.title,
           start_at: startIso,
-          area_id: input.area_id || profile.campus_zone_id || "south_gate",
+          area_id: input.area_id || profile.campus_zone_id || "central_canteen",
           cuisine: cuisineLabelToSlug(input.cuisine),
           budget_band: inrToBudgetBand(input.budget_band_inr),
           capacity: Math.max(2, Math.min(12, input.max_seats)),
@@ -833,6 +964,11 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
           show_on_map: input.show_on_map ?? true,
           map_lat: input.map_lat ?? null,
           map_lng: input.map_lng ?? null,
+          college_id: input.college_id ?? profile.primary_college_id ?? null,
+          campus_spot_id: input.campus_spot_id ?? null,
+          custom_spot_name: input.custom_spot_name ?? input.coarse_area,
+          target_audience: input.target_audience ?? "students_primary",
+          partner_venue_id: input.partner_venue_id ?? null,
         },
       });
       await recordFoodEvent({
@@ -1111,6 +1247,73 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const dismissLiveToast = () => setLiveToastNotification(null);
+
+  const markNotificationRead = async (id: string) => {
+    if (!token) return;
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
+    setUnreadNotificationsCount((c) => Math.max(0, c - 1));
+    await coreApiFetch(coreApiUrl, `/v1/notifications/${encodeURIComponent(id)}/read`, {
+      method: "POST",
+      token,
+    }).catch(() => undefined);
+  };
+
+  const markAllNotificationsRead = async () => {
+    if (!token) return;
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    setUnreadNotificationsCount(0);
+    await coreApiFetch(coreApiUrl, "/v1/notifications/read-all", {
+      method: "POST",
+      token,
+    }).catch(() => undefined);
+  };
+
+  const fetchCollegeSpots = async (collegeId: string): Promise<CampusSpot[]> => {
+    const res = await coreApiFetch<{ items: CampusSpot[] }>(
+      coreApiUrl,
+      `/v1/colleges/${encodeURIComponent(collegeId)}/spots`
+    ).catch(() => ({ items: [] }));
+    return res.items;
+  };
+
+  const searchPlaces = async (q: string, coords?: { lat: number; lng: number }): Promise<PlaceCandidate[]> => {
+    const sp = new URLSearchParams({ q });
+    if (coords) {
+      sp.set("lat", String(coords.lat));
+      sp.set("lng", String(coords.lng));
+    }
+    const res = await coreApiFetch<{ items: PlaceCandidate[] }>(coreApiUrl, `/v1/places/search?${sp.toString()}`);
+    return res.items;
+  };
+
+  const reversePlace = async (lat: number, lng: number): Promise<PlaceCandidate | null> => {
+    const res = await coreApiFetch<{ item: PlaceCandidate | null }>(
+      coreApiUrl,
+      `/v1/places/reverse?lat=${lat}&lng=${lng}`
+    );
+    return res.item;
+  };
+
+  const resolveCollege = async (candidate: PlaceCandidate): Promise<CollegeSummary> => {
+    return coreApiFetch<CollegeSummary>(coreApiUrl, "/v1/colleges/resolve", {
+      method: "POST",
+      token,
+      body: {
+        name: candidate.name,
+        place_label: candidate.place_label,
+        osm_place_id: candidate.osm_place_id ?? null,
+        city_or_village: candidate.city_or_village ?? null,
+        district: candidate.district ?? null,
+        state: candidate.state ?? null,
+        pincode: candidate.pincode ?? null,
+        country: candidate.country || "India",
+        lat: candidate.lat,
+        lng: candidate.lng,
+      },
+    });
+  };
+
   const submitVerifiedDishRatings = (ratingsByDish: Record<string, number>) => {
     setDishRatings((prev) => {
       const updated = { ...prev };
@@ -1148,6 +1351,17 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
           blockedHosts,
           tray,
           dishRatings,
+          notifications,
+          unreadNotificationsCount,
+          liveToastNotification,
+          dismissLiveToast,
+          markNotificationRead,
+          markAllNotificationsRead,
+          collegeSpots,
+          fetchCollegeSpots,
+          searchPlaces,
+          reversePlace,
+          resolveCollege,
           addToTray,
           updateTrayQty,
           clearTray,

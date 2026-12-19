@@ -75,6 +75,7 @@ export function useDiscoveryQuery(params: DiscoveryParams) {
     queryKey: ['discovery', params],
     queryFn: () => apiClient.discovery.getRestaurants(params),
     enabled: Boolean(userId),
+    refetchInterval: 15_000,
   });
 
   useEffect(() => {
@@ -92,6 +93,7 @@ export function useOpenTablesQuery(params: OpenTablesListParams) {
     queryKey: ['open-tables', params],
     queryFn: () => apiClient.openTables.list(params),
     enabled: Boolean(userId),
+    refetchInterval: 15_000,
   });
 
   useEffect(() => {
@@ -255,6 +257,47 @@ export function useVenuesQuery() {
   return useQuery({
     queryKey: ['campus-venues'],
     queryFn: () => apiClient.discovery.getVenues(),
+    refetchInterval: 15_000,
+  });
+}
+
+export function useCollegeSpotsQuery(collegeId: string | null | undefined) {
+  const userId = useAppStore((s) => s.authUser?.id);
+  return useQuery({
+    queryKey: ['college-spots', collegeId],
+    queryFn: () => apiClient.colleges.listSpots(collegeId!),
+    enabled: Boolean(userId && collegeId),
+    refetchInterval: 30_000,
+  });
+}
+
+export function useNotificationsQuery() {
+  const userId = useAppStore((s) => s.authUser?.id);
+  return useQuery({
+    queryKey: ['notifications', userId],
+    queryFn: () => apiClient.notifications.list(),
+    enabled: Boolean(userId),
+    refetchInterval: 8_000,
+  });
+}
+
+export function useMarkNotificationReadMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiClient.notifications.markRead(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+}
+
+export function useMarkAllNotificationsReadMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiClient.notifications.markAllRead(),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['notifications'] });
+    },
   });
 }
 
@@ -264,6 +307,7 @@ export function useMyOrdersQuery() {
     queryKey: ['my-campus-orders', userId],
     queryFn: () => apiClient.orders.listMine(),
     enabled: Boolean(userId),
+    refetchInterval: 12_000,
   });
 }
 
@@ -274,6 +318,9 @@ export function usePlaceOrderMutation() {
       apiClient.orders.place(input),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['my-campus-orders'] });
+      void qc.invalidateQueries({ queryKey: ['discovery'] });
+      void qc.invalidateQueries({ queryKey: ['campus-venues'] });
+      void qc.invalidateQueries({ queryKey: ['notifications'] });
     },
   });
 }

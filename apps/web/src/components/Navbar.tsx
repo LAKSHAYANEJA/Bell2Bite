@@ -5,22 +5,23 @@ import { usePathname, useRouter } from "next/navigation";
 import React, { useState } from "react";
 import {
   BarChart3,
+  Bell,
   Clock,
   LogOut,
   MapPin,
-  SlidersHorizontal,
   Users,
   UtensilsCrossed,
   ChevronDown,
   X,
 } from "lucide-react";
+import { formatBreakMins } from "@/lib/core-api";
 import { useBell2Bite } from "@/lib/bell2bite-store";
 
 const NAV_ITEMS = [
   { href: "/", label: "Break Bites", icon: UtensilsCrossed },
   { href: "/afterclass", label: "AfterClass", icon: Users },
   { href: "/cravegraph", label: "Campus Pulse", icon: BarChart3 },
-  { href: "/preferences", label: "Profile", icon: SlidersHorizontal },
+  { href: "/notifications", label: "Notifications", icon: Bell },
 ];
 
 export function Bell2BiteLogo({ chiming }: { chiming?: boolean }) {
@@ -98,6 +99,18 @@ function MobileTabArtwork({ href }: { href: string }) {
       </svg>
     );
   }
+  if (href === "/notifications") {
+    return (
+      <svg viewBox="0 0 36 30" className="w-8 h-7 shrink-0 drop-shadow-sm" aria-hidden="true">
+        <path
+          d="M18 5c-4.4 0-7.5 3.1-7.5 7.5v4.3l-1.9 2.7a.8.8 0 0 0 .65 1.25h17.5a.8.8 0 0 0 .65-1.25l-1.9-2.7v-4.3C25.5 8.1 22.4 5 18 5Z"
+          fill="#7c3aed"
+        />
+        <circle cx="24.5" cy="8.5" r="4" fill="#ff5a1f" stroke="#ffffff" strokeWidth="1.5" />
+        <path d="M15.2 22.2a3 3 0 0 0 5.6 0" fill="#b6f542" />
+      </svg>
+    );
+  }
   return (
     <svg viewBox="0 0 36 30" className="w-8 h-7 shrink-0 drop-shadow-sm" aria-hidden="true">
       <rect x="8" y="6" width="20" height="19" rx="4.5" fill="#7c3aed" />
@@ -111,7 +124,17 @@ function MobileTabArtwork({ href }: { href: string }) {
 export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { activeWindow, mealWindows, setActiveWindowId, profile, openTables, signOut } = useBell2Bite();
+  const {
+    activeWindow,
+    mealWindows,
+    setActiveWindowId,
+    profile,
+    openTables,
+    unreadNotificationsCount,
+    liveToastNotification,
+    dismissLiveToast,
+    signOut,
+  } = useBell2Bite();
   const [chiming, setChiming] = useState(false);
   const [showFloatingBreak, setShowFloatingBreak] = useState(false);
 
@@ -153,7 +176,7 @@ export function Navbar() {
         </div>
         <div className="bg-white/[0.08] rounded-2xl p-3 border border-white/10 text-xs space-y-1">
           <div className="font-extrabold text-white">
-            {activeWindow.start_time} – {activeWindow.end_time} ({activeWindow.usable_minutes}m free)
+            {activeWindow.start_time} – {activeWindow.end_time} ({formatBreakMins(activeWindow.usable_minutes)} free)
           </div>
           <div className="text-[11px] text-slate-300">
             Walk cushion: {activeWindow.safety_buffer_minutes}m • Next: {activeWindow.next_class_title}
@@ -250,6 +273,15 @@ export function Navbar() {
                       {liveTablesCount}
                     </span>
                   )}
+                  {item.href === "/notifications" && unreadNotificationsCount > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-black ${
+                        active ? "bg-[#160b3b] text-[#b6f542]" : "bg-[#ff5a1f] text-white"
+                      }`}
+                    >
+                      {unreadNotificationsCount}
+                    </span>
+                  )}
                 </Link>
               );
             })}
@@ -276,7 +308,7 @@ export function Navbar() {
                 />
               </svg>
               <div className="text-left leading-none">
-                <div className="text-[11px] font-black text-white">{activeWindow.usable_minutes}m free</div>
+                <div className="text-[11px] font-black text-white">{formatBreakMins(activeWindow.usable_minutes)} free</div>
                 <div className="text-[9.5px] text-[#b6f542] font-bold mt-0.5">{activeWindow.start_time}</div>
               </div>
               <ChevronDown className="w-3 h-3 text-slate-300" />
@@ -307,7 +339,7 @@ export function Navbar() {
                 <ChevronDown className="w-3.5 h-3.5 text-slate-300 shrink-0" />
               </div>
               <div className="text-[10.5px] text-slate-300 font-medium truncate mt-0.5">
-                {profile.display_name} · {activeWindow.usable_minutes}m break
+                {profile.display_name} · {formatBreakMins(activeWindow.usable_minutes)} break
               </div>
             </div>
           </Link>
@@ -319,7 +351,7 @@ export function Navbar() {
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white/15 backdrop-blur-md border border-white/20 text-[11px] font-black text-[#b6f542] cursor-pointer"
             >
               <Clock className="w-3 h-3" />
-              {activeWindow.usable_minutes}m
+              {formatBreakMins(activeWindow.usable_minutes)}
             </button>
             <Link
               href="/preferences"
@@ -350,6 +382,11 @@ export function Navbar() {
                     {liveTablesCount} Live
                   </span>
                 )}
+                {item.href === "/notifications" && unreadNotificationsCount > 0 && (
+                  <span className="absolute -top-1.5 right-1 px-1.5 py-0.5 rounded-full bg-[#ff5a1f] text-white text-[8.5px] font-black shadow">
+                    {unreadNotificationsCount} New
+                  </span>
+                )}
                 <MobileTabArtwork href={item.href} />
                 <span className="text-[10.5px] leading-none truncate max-w-full">{item.label}</span>
               </Link>
@@ -357,6 +394,33 @@ export function Navbar() {
           })}
         </nav>
       </div>
+
+      {/* Auto-Synced Live Notification Popup Banner */}
+      {liveToastNotification && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-sm b2b-glass-dark text-white rounded-3xl p-4 shadow-2xl border border-[#b6f542]/40 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-[10.5px] font-black uppercase tracking-wider text-[#b6f542] flex items-center gap-1.5">
+              <Bell className="w-3.5 h-3.5" /> Live Campus Update
+            </span>
+            <button
+              type="button"
+              onClick={dismissLiveToast}
+              className="text-slate-300 hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="text-sm font-black leading-snug">{liveToastNotification.title}</div>
+          <div className="text-xs text-slate-300 leading-relaxed">{liveToastNotification.body}</div>
+          <Link
+            href="/notifications"
+            onClick={dismissLiveToast}
+            className="inline-flex px-3.5 py-1.5 rounded-full bg-[#b6f542] text-[#160b3b] text-xs font-black"
+          >
+            Open Notifications
+          </Link>
+        </div>
+      )}
     </>
   );
 }
