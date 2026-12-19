@@ -4,10 +4,25 @@ import { useRouter } from "next/navigation";
 import React, { useState } from "react";
 import { motion } from "framer-motion";
 import confetti from "canvas-confetti";
-import { CheckCircle2, Clock, GraduationCap, MapPin, ShieldCheck, Sparkles, Utensils } from "lucide-react";
-import type { DietaryPreference } from "@/contracts";
-import { ZONE_LABELS } from "@/lib/core-api";
+import {
+  CheckCircle2,
+  Clock,
+  GraduationCap,
+  MapPin,
+  ShieldCheck,
+  Sparkles,
+  UserCheck,
+  Utensils,
+} from "lucide-react";
+import type { CampusPersona, CampusSpot, DietaryPreference, SelectedLocation } from "@/contracts";
+import { PlaceLocationSelector } from "@/components/PlaceLocationSelector";
 import { useBell2Bite } from "@/lib/bell2bite-store";
+
+const PERSONA_CHOICES: Array<{ value: CampusPersona; label: string; hint: string }> = [
+  { value: "student", label: "Student", hint: "Classes, hostel & AfterClass meetups" },
+  { value: "teacher", label: "Teacher / Faculty", hint: "Lecture breaks & quick desk pickups" },
+  { value: "staff", label: "College Staff", hint: "Campus shifts & fast canteen orders" },
+];
 
 const DIET_CHOICES: Array<{ value: DietaryPreference; label: string }> = [
   { value: "ALL", label: "Everything" },
@@ -23,10 +38,19 @@ const BUFFER_CHOICES = [10, 15, 20, 25];
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const { profile, completeOnboarding } = useBell2Bite();
+  const { profile, collegeSpots, completeOnboarding } = useBell2Bite();
 
-  const [campusName, setCampusName] = useState(profile.campus_name || "Main University Campus");
-  const [zoneId, setZoneId] = useState(profile.campus_zone_id || "central_canteen");
+  const [campusPersona, setCampusPersona] = useState<CampusPersona>(profile.campus_persona || "student");
+  const [selectedLocations, setSelectedLocations] = useState<SelectedLocation[]>(
+    profile.selected_locations ?? []
+  );
+  const [primaryCollegeId, setPrimaryCollegeId] = useState<string | null>(
+    profile.primary_college_id ?? null
+  );
+  const [campusName, setCampusName] = useState(profile.campus_name || "");
+  const [availableSpots, setAvailableSpots] = useState<CampusSpot[]>(collegeSpots);
+  const [zoneId, setZoneId] = useState(profile.campus_zone_id || "main_campus");
+  const [customSpotInput, setCustomSpotInput] = useState("");
   const [deptBatch, setDeptBatch] = useState(profile.department_or_batch || "");
   const [phone, setPhone] = useState(profile.phone || "");
   const [dietary, setDietary] = useState<DietaryPreference>("ALL");
@@ -46,11 +70,25 @@ export default function OnboardingPage() {
   const handleFinish = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    const resolvedCampusName =
+      campusName.trim() ||
+      selectedLocations[0]?.college_name ||
+      selectedLocations[0]?.label ||
+      "";
+    if (!resolvedCampusName || resolvedCampusName.length < 2) {
+      setErrorMsg("Search and select your college, institution, or local village/area first.");
+      return;
+    }
     setSaving(true);
     try {
+      const selectedSpot = availableSpots.find((s) => s.id === zoneId);
+      const finalZone = customSpotInput.trim() || selectedSpot?.name || zoneId || "Main Campus";
       await completeOnboarding({
-        campus_name: campusName.trim(),
-        campus_zone_id: zoneId,
+        campus_name: resolvedCampusName,
+        campus_persona: campusPersona,
+        primary_college_id: primaryCollegeId ?? selectedLocations[0]?.college_id ?? null,
+        selected_locations: selectedLocations,
+        campus_zone_id: finalZone,
         department_or_batch: deptBatch.trim() || undefined,
         phone: phone.trim() || undefined,
         budget_band_inr: budgetInr,
@@ -86,7 +124,7 @@ export default function OnboardingPage() {
             Personalize Bell2Bite for {profile.display_name || "you"}
           </h1>
           <p className="text-xs text-slate-500 font-medium">
-            Tell us your campus spot, food style, and break cushion so every dish arrives before class starts.
+            Pick your exact campus or local area (even remote villages!) and food break preferences.
           </p>
         </div>
 
@@ -96,47 +134,111 @@ export default function OnboardingPage() {
           </div>
         )}
 
-        {/* Section 1: Campus Identity */}
+        {/* Section 0: Persona (Student / Teacher / Staff — unified app, zero separate pages) */}
+        <div className="space-y-2">
+          <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+            <UserCheck className="w-3.5 h-3.5 text-[#ff5a1f]" /> I am using Bell2Bite as
+          </div>
+          <div className="grid sm:grid-cols-3 gap-2">
+            {PERSONA_CHOICES.map((p) => (
+              <button
+                key={p.value}
+                type="button"
+                onClick={() => setCampusPersona(p.value)}
+                className={`text-left rounded-2xl p-3 border transition cursor-pointer ${
+                  campusPersona === p.value
+                    ? "bg-[#160b3b] text-white border-[#160b3b] shadow-md"
+                    : "bg-slate-50 border-slate-200 text-slate-700 hover:border-[#ff5a1f]"
+                }`}
+              >
+                <div className={`text-xs font-black ${campusPersona === p.value ? "text-[#b6f542]" : "text-[#160b3b]"}`}>
+                  {p.label}
+                </div>
+                <div className={`text-[10.5px] mt-0.5 ${campusPersona === p.value ? "text-slate-200" : "text-slate-500"}`}>
+                  {p.hint}
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Section 1: Exact College / Village Search & Multi-Location + 1-Tap GPS */}
+        <div className="space-y-3 rounded-3xl bg-slate-50/80 border border-slate-200/80 p-4">
+          <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+            <GraduationCap className="w-3.5 h-3.5 text-[#ff5a1f]" /> Select Your Campus / Town / Village Location(s) *
+          </div>
+          <p className="text-[11px] text-slate-500 font-medium">
+            Search any college or village name or tap GPS once. You can add multiple nearby spots to see live shops from all of them.
+          </p>
+          <PlaceLocationSelector
+            selectedLocations={selectedLocations}
+            onChangeLocations={(next) => {
+              setSelectedLocations(next);
+              if (next[0]) {
+                setCampusName(next[0].college_name ?? next[0].label);
+                setPrimaryCollegeId(next[0].college_id ?? null);
+              }
+            }}
+            onSpotsLoaded={(spots, collegeId, cName) => {
+              setAvailableSpots(spots);
+              setPrimaryCollegeId(collegeId);
+              setCampusName(cName);
+              if (spots[0]) setZoneId(spots[0].id);
+            }}
+          />
+        </div>
+
+        {/* Section 1b: Campus Spot + Department/Mobile */}
         <div className="grid sm:grid-cols-2 gap-3.5">
-          <label className="space-y-1">
+          <label className="space-y-1 sm:col-span-2">
             <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-              <GraduationCap className="w-3.5 h-3.5 text-[#ff5a1f]" /> College / Campus Name *
+              <MapPin className="w-3.5 h-3.5 text-[#ff5a1f]" />
+              {availableSpots.length > 0 ? "Popular Spot at Your Campus" : "Your Usual Spot on Campus (e.g., Main Gate, StuC, Clock Tower)"}
             </span>
-            <input
-              type="text"
-              required
-              minLength={2}
-              value={campusName}
-              onChange={(e) => setCampusName(e.target.value)}
-              placeholder="e.g., North Campus Engineering"
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#ff5a1f]"
-            />
+            {availableSpots.length > 0 ? (
+              <div className="space-y-2">
+                <select
+                  value={zoneId}
+                  onChange={(e) => setZoneId(e.target.value)}
+                  className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#ff5a1f]"
+                >
+                  {availableSpots.map((spot) => (
+                    <option key={spot.id} value={spot.id}>
+                      {spot.name} {spot.is_official ? "· Campus Official" : ""}
+                    </option>
+                  ))}
+                  <option value="other_spot">Other spot inside campus</option>
+                </select>
+                {zoneId === "other_spot" && (
+                  <input
+                    type="text"
+                    value={customSpotInput}
+                    onChange={(e) => setCustomSpotInput(e.target.value)}
+                    placeholder="Type your spot name (e.g., Student Center, Block C)"
+                    className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#ff5a1f]"
+                  />
+                )}
+              </div>
+            ) : (
+              <input
+                type="text"
+                value={customSpotInput}
+                onChange={(e) => setCustomSpotInput(e.target.value)}
+                placeholder="e.g., Main Gate, Student Center, Admin Block"
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#ff5a1f]"
+              />
+            )}
           </label>
 
           <label className="space-y-1">
-            <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-              <MapPin className="w-3.5 h-3.5 text-[#ff5a1f]" /> Usual Hangout Zone *
+            <span className="text-xs font-bold text-slate-700">
+              {campusPersona === "student" ? "Department / Batch (Optional)" : "Department / Cabin (Optional)"}
             </span>
-            <select
-              value={zoneId}
-              onChange={(e) => setZoneId(e.target.value)}
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#ff5a1f]"
-            >
-              {Object.entries(ZONE_LABELS).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="space-y-1">
-            <span className="text-xs font-bold text-slate-700">Department / Year (Optional)</span>
             <input
               type="text"
               value={deptBatch}
               onChange={(e) => setDeptBatch(e.target.value)}
-              placeholder="e.g., B.Tech CSE 3rd Year"
+              placeholder={campusPersona === "student" ? "e.g., B.Tech CSE 3rd Year" : "e.g., Physics Faculty Block"}
               className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#ff5a1f]"
             />
           </label>

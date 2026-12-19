@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { AppState, StyleSheet, Text, View } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -21,6 +21,19 @@ function RootNavigator() {
   useEffect(() => {
     void bootstrapSession();
   }, [bootstrapSession]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+        void queryClient.invalidateQueries({ queryKey: ['my-campus-orders'] });
+        void queryClient.invalidateQueries({ queryKey: ['discovery'] });
+        void queryClient.invalidateQueries({ queryKey: ['open-tables'] });
+        void queryClient.invalidateQueries({ queryKey: ['campus-venues'] });
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     if (sessionStatus === 'loading') return;

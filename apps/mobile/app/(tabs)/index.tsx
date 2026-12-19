@@ -5,9 +5,9 @@ import Animated, { FadeInDown, FadeInRight } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import {
   BUDGET_BAND_PAISE_RANGES,
-  CAMPUS_ZONE_METADATA,
   type BudgetBand,
   type CampusZone,
+  type SelectedLocation,
 } from '@bell2bite/contracts';
 import { Bell2BiteApiError } from '@bell2bite/api-client';
 import { colors, radii, spacing, typography } from '@bell2bite/design-tokens';
@@ -15,6 +15,7 @@ import {
   CUISINE_OPTIONS,
   describeClientCacheState,
   formatCampusZone,
+  formatIsoDateTimeShort,
   formatPaiseToInr,
   formatSlugLabel,
   getProviderFreshnessPresentation,
@@ -34,12 +35,15 @@ import {
   SectionHeader,
   StatusPill,
 } from '@bell2bite/mobile-ui';
+import { CampusPlacePicker } from '../../src/components/CampusPlacePicker';
 import { useAnalyticsCapture } from '../../src/hooks/useAnalyticsCapture';
 import {
   useDiscoveryQuery,
   useMealWindowsQuery,
   useMeQuery,
   useMyOrdersQuery,
+  useUpdatePreferencesMutation,
+  useVenuesQuery,
 } from '../../src/hooks/useBell2BiteQueries';
 import { useNetworkStatus } from '../../src/hooks/useNetworkStatus';
 import { useAppStore } from '../../src/store/app-store';
@@ -73,10 +77,13 @@ export default function HomeBell2BiteScreen() {
   const [vegOnly, setVegOnly] = useState(false);
   const [quickOnly, setQuickOnly] = useState(false);
   const [searchText, setSearchText] = useState('');
+  const [showLocPicker, setShowLocPicker] = useState(false);
 
   const meQuery = useMeQuery();
   const windowsQuery = useMealWindowsQuery(selectedDate);
   const ordersQuery = useMyOrdersQuery();
+  const venuesQuery = useVenuesQuery();
+  const updatePrefs = useUpdatePreferencesMutation();
   const discoveryParams = useMemo(
     () => ({
       date: selectedDate,
@@ -146,7 +153,34 @@ export default function HomeBell2BiteScreen() {
       windowsQuery.refetch(),
       discoveryQuery.refetch(),
       ordersQuery.refetch(),
+      venuesQuery.refetch(),
     ]);
+  };
+
+  const venueById = useMemo(() => {
+    const map = new Map<string, NonNullable<typeof venuesQuery.data>['items'][number]>();
+    for (const entry of venuesQuery.data?.items ?? []) {
+      map.set(entry.venue.id, entry);
+    }
+    return map;
+  }, [venuesQuery.data]);
+
+  const userInitials = (meQuery.data?.user.display_name || authUser?.display_name || 'BB')
+    .split(' ')
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+  const selectedLocations = meQuery.data?.user.selected_locations ?? [];
+
+  const handleUpdateLocations = (next: SelectedLocation[]) => {
+    void updatePrefs.mutateAsync({
+      selected_locations: next,
+      primary_college_id: next[0]?.college_id ?? null,
+      campus_name:
+        next[0]?.college_name ?? next[0]?.label ?? meQuery.data?.user.campus_name ?? undefined,
+    });
   };
 
   const todayLocal = getTodayIsoDateInTimezone(windowsData?.timezone ?? 'Asia/Kolkata');
@@ -159,26 +193,51 @@ export default function HomeBell2BiteScreen() {
       <Animated.View entering={FadeInDown.duration(360)} style={styles.canopyCard}>
         <View style={styles.topRow}>
           <View style={{ flex: 1 }}>
-            <View style={styles.locRow}>
+            <Pressable
+              onPress={() => setShowLocPicker((v) => !v)}
+              style={styles.locRow}
+            >
               <Ionicons name="location" size={14} color="#B6F542" />
               <Text style={styles.campusName} numberOfLines={1}>
                 {meQuery.data?.user.campus_name ||
                   (meQuery.data?.user.campus_zone_id
                     ? formatCampusZone(meQuery.data.user.campus_zone_id)
-                    : 'Your Campus')}
+                    : 'Tap to Pick Location')}
+                {selectedLocations.length > 1
+                  ? ` (+${selectedLocations.length - 1})`
+                  : ''}
               </Text>
-            </View>
+              <Ionicons name={showLocPicker ? 'chevron-up' : 'chevron-down'} size={13} color="#B6F542" />
+            </Pressable>
             <Text style={styles.greetingText}>
               Hey {meQuery.data?.user.display_name ?? authUser?.display_name ?? 'there'}
             </Text>
           </View>
-          <View style={styles.breakBadge}>
-            <Ionicons name="time" size={14} color="#160B3B" />
-            <Text style={styles.breakBadgeText}>
-              {activeWindow ? `${activeWindow.available_minutes}m free` : 'Open Day'}
-            </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={styles.breakBadge}>
+              <Ionicons name="time" size={14} color="#160B3B" />
+              <Text style={styles.breakBadgeText}>
+                {activeWindow ? `${activeWindow.available_minutes}m free` : 'Open Day'}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => router.push('/(tabs)/profile')}
+              style={styles.avatarBtn}
+              accessibilityLabel="Open Profile & Locations"
+            >
+              <Text style={styles.avatarText}>{userInitials}</Text>
+            </Pressable>
           </View>
         </View>
+
+        {showLocPicker ? (
+          <Card style={{ padding: spacing.sm }}>
+            <CampusPlacePicker
+              selectedLocations={selectedLocations}
+              onChangeLocations={handleUpdateLocations}
+            />
+          </Card>
+        ) : null}
 
         {/* Search + Instant VEG Toggle */}
         <View style={styles.searchRow}>
@@ -252,12 +311,14 @@ export default function HomeBell2BiteScreen() {
       {activeOrder ? (
         <Animated.View entering={FadeInDown.duration(300)} style={styles.orderBanner}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.orderCode}>LIVE ORDER · {activeOrder.pickup_code}</Text>
+            <Text style={styles.orderCode}>
+              {activeOrder.order_number || activeOrder.pickup_code} · PICKUP {activeOrder.pickup_code}
+            </Text>
             <Text style={styles.orderTitle}>
               {activeOrder.venue_name} — {ORDER_STATUS_TEXT[activeOrder.status] ?? activeOrder.status}
             </Text>
             <Text style={styles.orderSub}>
-              ₹{activeOrder.total_inr} · Break {activeOrder.pickup_window_label}
+              ₹{activeOrder.total_inr} · Placed {formatIsoDateTimeShort(activeOrder.created_at)}
             </Text>
           </View>
           <Ionicons name="fast-food" size={24} color="#B6F542" />
@@ -388,6 +449,17 @@ export default function HomeBell2BiteScreen() {
               item.freshness,
               discoveryQuery.data?.fallback_used
             );
+            const venueId = item.candidate_id.startsWith('vendor_')
+              ? item.candidate_id.slice('vendor_'.length)
+              : null;
+            const venueEntry = venueId ? venueById.get(venueId) : undefined;
+            const venue = venueEntry?.venue;
+            const isTempClosed = venue?.shop_status === 'temporarily_closed';
+            const spotSubtitle =
+              venue?.campus_spot_name ||
+              venue?.exact_landmark ||
+              formatCampusZone(item.area_id);
+
             return (
               <Animated.View key={item.candidate_id} entering={FadeInRight.delay(Math.min(250, idx * 45))}>
                 <Pressable
@@ -413,12 +485,21 @@ export default function HomeBell2BiteScreen() {
                       <View style={{ flex: 1 }}>
                         <Text style={styles.restName}>{item.name}</Text>
                         <Text style={styles.restMeta}>
-                          {item.cuisines.map(formatSlugLabel).join(' · ')} ·{' '}
-                          {formatCampusZone(item.area_id)}
+                          {item.cuisines.map(formatSlugLabel).join(' · ')} · {spotSubtitle}
                         </Text>
                       </View>
-                      <StatusPill label={scoreMeta.label} tone={scoreMeta.tone} compact />
+                      {isTempClosed ? (
+                        <StatusPill label="Temporarily Closed" tone="warning" compact />
+                      ) : (
+                        <StatusPill label={scoreMeta.label} tone={scoreMeta.tone} compact />
+                      )}
                     </View>
+
+                    {isTempClosed && venue?.closure_reason ? (
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#B45309' }}>
+                        {venue.closure_reason}
+                      </Text>
+                    ) : null}
 
                     <View style={styles.metricsRow}>
                       <Text style={styles.priceText}>{formatPaiseToInr(item.estimated_price_minor)}</Text>
@@ -442,6 +523,14 @@ export default function HomeBell2BiteScreen() {
             );
           })}
         </View>
+      ) : (discoveryQuery.data?.items.length ?? 0) === 0 ? (
+        <EmptyState
+          icon="storefront-outline"
+          title={`No live shops in ${meQuery.data?.user.campus_name || 'this location'} yet`}
+          description="Only real shops, canteens, and food booths registered for your pinned college/village appear here. Tap your location above to add another area or invite local partners."
+          actionLabel="Pick / Add Location"
+          onAction={() => setShowLocPicker(true)}
+        />
       ) : (
         <EmptyState
           icon="restaurant-outline"
@@ -492,6 +581,17 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   breakBadgeText: { fontSize: 12, fontWeight: '900', color: '#160B3B' },
+  avatarBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FF5A1F',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { fontSize: 12, fontWeight: '900', color: '#FFFFFF' },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   searchBox: {
     flex: 1,

@@ -210,6 +210,10 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
           SMTP_FROM_NAME: ${{ secrets.SMTP_FROM_NAME }}
+          PHOTON_BASE_URL: ${{ vars.PHOTON_BASE_URL }}
+          NOMINATIM_BASE_URL: ${{ vars.NOMINATIM_BASE_URL }}
+          ELASTICSEARCH_URL: ${{ vars.ELASTICSEARCH_URL }}
+          ELASTICSEARCH_API_KEY: ${{ secrets.ELASTICSEARCH_API_KEY }}
         run: |
           set -euo pipefail
           gcloud config set project "$GCP_PROJECT_ID"
@@ -265,6 +269,10 @@ jobs:
               SMTP_FROM_NAME: smtpFromName,
               OTP_TTL_MINUTES: "15",
               ALLOW_OTP_PREVIEW_FALLBACK: smtpUser && smtpPass ? "false" : "true",
+              PHOTON_BASE_URL: (process.env.PHOTON_BASE_URL || "").trim() || "https://photon.komoot.io",
+              NOMINATIM_BASE_URL: (process.env.NOMINATIM_BASE_URL || "").trim() || "https://nominatim.openstreetmap.org",
+              ELASTICSEARCH_URL: (process.env.ELASTICSEARCH_URL || "").trim(),
+              ELASTICSEARCH_API_KEY: (process.env.ELASTICSEARCH_API_KEY || "").trim(),
             };
             const workersEnv = {
               NODE_ENV: "production",

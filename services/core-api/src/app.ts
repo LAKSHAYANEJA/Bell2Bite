@@ -19,6 +19,8 @@ import { registerTimetableRoutes } from './domains/timetable/routes.js';
 import { registerOpenTableRoutes } from './domains/open-tables/routes.js';
 import { registerCraveGraphRoutes } from './domains/cravegraph/routes.js';
 import { registerVendorRoutes } from './domains/vendor/routes.js';
+import { registerPlacesRoutes } from './domains/places/routes.js';
+import { registerNotificationRoutes } from './domains/notifications/routes.js';
 import {
   createDownstreamClient,
   type BoundedDownstreamClient,
@@ -241,6 +243,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
   registerOpenTableRoutes(app, { config, db, cache, authenticate });
   registerCraveGraphRoutes(app, { config, db, cache, authenticate });
   registerVendorRoutes(app, { config, db, cache, authenticate });
+  registerPlacesRoutes(app, { config, db, authenticate });
+  registerNotificationRoutes(app, { config, db, authenticate });
   registerDiscoveryRoutes(app, {
     config,
     db,

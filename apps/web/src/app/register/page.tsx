@@ -6,6 +6,7 @@ import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import confetti from "canvas-confetti";
 import { ArrowLeft, ArrowRight, CheckCircle2, Lock, Mail, Sparkles, User } from "lucide-react";
+import type { CampusPersona } from "@/contracts";
 import { Bell2BiteLogo } from "@/components/Navbar";
 import { useBell2Bite } from "@/lib/bell2bite-store";
 
@@ -14,6 +15,7 @@ export default function RegisterPage() {
   const { registerAccount, verifyEmailOtp, resendOtp } = useBell2Bite();
 
   const [step, setStep] = useState<"details" | "otp">("details");
+  const [persona, setPersona] = useState<CampusPersona>("student");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -32,6 +34,7 @@ export default function RegisterPage() {
         display_name: name.trim(),
         email: email.trim(),
         password,
+        account_type: persona,
       });
       setDeliveryChannel(res.delivery_channel);
       setPreviewOtp(res.preview_otp ?? null);
@@ -113,6 +116,28 @@ export default function RegisterPage() {
               onSubmit={handleRegister}
               className="space-y-4"
             >
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: "student", label: "Student" },
+                    { id: "teacher", label: "Teacher" },
+                    { id: "staff", label: "College Staff" },
+                  ] as const
+                ).map((roleItem) => (
+                  <button
+                    key={roleItem.id}
+                    type="button"
+                    onClick={() => setPersona(roleItem.id)}
+                    className={`py-2 px-2 rounded-2xl text-xs font-extrabold border cursor-pointer transition ${
+                      persona === roleItem.id
+                        ? "bg-[#160b3b] text-[#b6f542] border-[#160b3b]"
+                        : "bg-slate-50 text-slate-600 border-slate-200"
+                    }`}
+                  >
+                    {roleItem.label}
+                  </button>
+                ))}
+              </div>
               <label className="block space-y-1.5">
                 <span className="text-xs font-bold text-slate-700">Full Name</span>
                 <div className="relative">

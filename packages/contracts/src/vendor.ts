@@ -1,7 +1,15 @@
 import { z } from 'zod';
 import { IsoTimestampWithOffsetSchema } from './common.js';
 import { BudgetBandEnum, CampusZoneEnum } from './enums.js';
-import { CuisineSlugSchema, DietaryTagSchema, UserProfileSchema } from './user.js';
+import {
+  CampusPersonaEnum,
+  CuisineSlugSchema,
+  DietaryTagSchema,
+  SelectedLocationSchema,
+  UserProfileSchema,
+} from './user.js';
+import { CampusSpotSchema, CollegeSummarySchema } from './campus.js';
+import { OpenTablePublicSummarySchema } from './open-table.js';
 
 export const OtpPurposeEnum = z.enum(['signup_verify', 'password_reset', 'vendor_verify']);
 export type OtpPurpose = z.infer<typeof OtpPurposeEnum>;
@@ -10,7 +18,7 @@ export const RegisterAccountRequestSchema = z.object({
   display_name: z.string().trim().min(2).max(60),
   email: z.string().trim().email().max(160),
   password: z.string().min(8).max(128),
-  account_type: z.enum(['student', 'vendor']).default('student'),
+  account_type: z.enum(['student', 'teacher', 'staff', 'vendor', 'university_admin']).default('student'),
 });
 export type RegisterAccountRequest = z.infer<typeof RegisterAccountRequestSchema>;
 
@@ -31,7 +39,7 @@ export const ResendOtpRequestSchema = z.object({
 export const VerifyEmailOtpRequestSchema = z.object({
   email: z.string().trim().email(),
   otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit verification code'),
-  account_type: z.enum(['student', 'vendor']).optional(),
+  account_type: z.enum(['student', 'teacher', 'staff', 'vendor', 'university_admin']).optional(),
 });
 export type VerifyEmailOtpRequest = z.infer<typeof VerifyEmailOtpRequestSchema>;
 
@@ -63,8 +71,11 @@ export const AuthSessionResponseSchema = z.object({
 export type AuthSessionResponse = z.infer<typeof AuthSessionResponseSchema>;
 
 export const CompleteOnboardingRequestSchema = z.object({
-  campus_name: z.string().trim().min(2).max(100),
-  campus_zone_id: CampusZoneEnum,
+  campus_name: z.string().trim().min(2).max(160),
+  campus_persona: CampusPersonaEnum.default('student'),
+  primary_college_id: z.string().uuid().nullable().optional(),
+  selected_locations: z.array(SelectedLocationSchema).max(12).optional().default([]),
+  campus_zone_id: CampusZoneEnum.default('central_canteen'),
   department_or_batch: z.string().trim().min(2).max(80).optional().nullable(),
   phone: z.string().trim().min(7).max(20).optional().nullable(),
   budget_band: BudgetBandEnum,
@@ -105,6 +116,13 @@ export const VendorRightsSchema = z.object({
 });
 export type VendorRights = z.infer<typeof VendorRightsSchema>;
 
+export const VendorShopStatusEnum = z.enum([
+  'open',
+  'temporarily_closed',
+  'permanently_closed',
+]);
+export type VendorShopStatus = z.infer<typeof VendorShopStatusEnum>;
+
 export const VendorMenuItemSchema = z.object({
   id: z.string().uuid(),
   venue_id: z.string().uuid(),
@@ -115,6 +133,9 @@ export const VendorMenuItemSchema = z.object({
   prep_minutes: z.number().int().min(1).max(90),
   is_veg: z.boolean(),
   is_available: z.boolean(),
+  stock_quantity: z.number().int().min(0).max(9999).nullable().optional(),
+  is_sold_out: z.boolean().optional(),
+  tags: z.array(z.string()).optional(),
   discount_percent: z.number().int().min(0).max(80),
   description: z.string().nullable(),
   image_key: z.string().nullable(),
@@ -131,6 +152,9 @@ export const UpsertVendorMenuItemRequestSchema = z.object({
   prep_minutes: z.number().int().min(1).max(90).default(8),
   is_veg: z.boolean().default(true),
   is_available: z.boolean().default(true),
+  stock_quantity: z.number().int().min(0).max(9999).nullable().optional(),
+  is_sold_out: z.boolean().optional().default(false),
+  tags: z.array(z.string().trim().min(1).max(32)).max(8).optional().default([]),
   discount_percent: z.number().int().min(0).max(80).default(0),
   description: z.string().trim().max(260).nullable().optional(),
   image_key: z.string().trim().max(40).nullable().optional(),
@@ -143,6 +167,14 @@ export const VendorVenueSchema = z.object({
   name: z.string().min(2).max(100),
   venue_type: VendorTypeEnum,
   campus_zone_id: CampusZoneEnum,
+  college_id: z.string().uuid().nullable().optional(),
+  college_name: z.string().nullable().optional(),
+  campus_spot_id: z.string().uuid().nullable().optional(),
+  campus_spot_name: z.string().nullable().optional(),
+  exact_landmark: z.string().nullable().optional(),
+  service_areas: z.array(SelectedLocationSchema).optional(),
+  shop_status: VendorShopStatusEnum.optional(),
+  closure_reason: z.string().nullable().optional(),
   address_line: z.string().min(2).max(180),
   map_lat: z.number().nullable(),
   map_lng: z.number().nullable(),
@@ -164,7 +196,15 @@ export type VendorVenue = z.infer<typeof VendorVenueSchema>;
 export const UpsertVendorVenueRequestSchema = z.object({
   name: z.string().trim().min(2).max(100),
   venue_type: VendorTypeEnum,
-  campus_zone_id: CampusZoneEnum,
+  campus_zone_id: CampusZoneEnum.default('central_canteen'),
+  college_id: z.string().uuid().nullable().optional(),
+  college_name: z.string().trim().max(160).nullable().optional(),
+  campus_spot_id: z.string().uuid().nullable().optional(),
+  campus_spot_name: z.string().trim().max(120).nullable().optional(),
+  exact_landmark: z.string().trim().max(180).nullable().optional(),
+  service_areas: z.array(SelectedLocationSchema).max(12).optional().default([]),
+  shop_status: VendorShopStatusEnum.optional().default('open'),
+  closure_reason: z.string().trim().max(240).nullable().optional(),
   address_line: z.string().trim().min(2).max(180),
   map_lat: z.number().min(-90).max(90).nullable().optional(),
   map_lng: z.number().min(-180).max(180).nullable().optional(),
@@ -214,8 +254,10 @@ export const CampusOrderItemSchema = z.object({
 
 export const CampusOrderSchema = z.object({
   id: z.string().uuid(),
+  order_number: z.string().optional(),
   student_user_id: z.string().uuid(),
   student_name: z.string().optional(),
+  student_persona: z.string().nullable().optional(),
   venue_id: z.string().uuid().nullable(),
   venue_name: z.string(),
   items: z.array(CampusOrderItemSchema),
@@ -242,12 +284,24 @@ export const UpdateCampusOrderStatusRequestSchema = z.object({
   status: CampusOrderStatusEnum,
 });
 
+export const PartnerTableReservationDecisionRequestSchema = z.object({
+  decision: z.enum(['acknowledge', 'accept', 'decline']),
+  decline_reason: z.string().trim().min(4).max(280).nullable().optional(),
+});
+export type PartnerTableReservationDecisionRequest = z.infer<
+  typeof PartnerTableReservationDecisionRequestSchema
+>;
+
 export const VendorDashboardResponseSchema = z.object({
   user: UserProfileSchema,
   venue: VendorVenueSchema.nullable(),
   menu_items: z.array(VendorMenuItemSchema),
   orders: z.array(CampusOrderSchema),
   staff: z.array(VendorStaffMemberSchema),
+  reservations: z.array(OpenTablePublicSummarySchema).optional(),
+  managed_college: CollegeSummarySchema.nullable().optional(),
+  college_spots: z.array(CampusSpotSchema).optional(),
+  unread_notifications_count: z.number().int().min(0).optional(),
   my_rights: VendorRightsSchema.extend({
     staff_role: VendorStaffRoleEnum,
   }),

@@ -7,6 +7,7 @@ import { requireRoles } from '../../auth.js';
 import {
   createCampusOrder,
   createVendorMenuItem,
+  decidePartnerTableReservation,
   deleteVendorMenuItem,
   getVendorDashboard,
   inviteVendorStaff,
@@ -123,15 +124,39 @@ export function registerVendorRoutes(
     }
   );
 
+  app.post(
+    '/v1/vendor/reservations/:id/decision',
+    {
+      preHandler: [deps.authenticate, requireVendor],
+      schema: { tags: ['Vendor Admin Portal'], summary: 'Acknowledge, accept, or soft-decline an AfterClass table reservation' },
+    },
+    async (request) => {
+      const { id } = UuidIdSchema.parse(request.params);
+      return decidePartnerTableReservation(deps.db, request.authUser!.id, id, request.body);
+    }
+  );
+
   // Public / Student-facing Campus Venues (Shops, Canteens, Restaurants & Food Booths)
   app.get(
     '/v1/venues',
     {
       schema: { tags: ['BELL2BITE Discovery'], summary: 'List live campus shops, canteens, restaurants and food booths with menu items' },
     },
-    async () => ({
-      items: await listPublicVendorVenues(deps.db),
-    })
+    async (request) => {
+      const q = (request.query ?? {}) as Record<string, string | undefined>;
+      const collegeIds = q.college_ids
+        ? q.college_ids.split(',').map((s) => s.trim()).filter(Boolean)
+        : q.college_id
+        ? [q.college_id.trim()]
+        : undefined;
+      return {
+        items: await listPublicVendorVenues(deps.db, {
+          collegeIds,
+          lat: q.lat ? Number(q.lat) : undefined,
+          lng: q.lng ? Number(q.lng) : undefined,
+        }),
+      };
+    }
   );
 
   // Student real campus order tracking (shared with Vendor Portal)

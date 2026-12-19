@@ -26,6 +26,7 @@ const DiscoveryQuerySchema = z.object({
   cuisine: z.string().trim().toLowerCase().optional(),
   budget_band: BudgetBandEnum.optional(),
   area_id: CampusZoneEnum.optional(),
+  college_id: z.string().uuid().optional(),
 });
 
 export function registerDiscoveryRoutes(
@@ -52,6 +53,14 @@ export function registerDiscoveryRoutes(
       const query = DiscoveryQuerySchema.parse(request.query);
       const userId = request.authUser!.id;
       const me = await getMe(deps.db, userId);
+      const userFlags = await deps.db.query<{ is_demo: boolean; auth_subject: string }>(
+        `SELECT is_demo, auth_subject FROM users WHERE id = $1`,
+        [userId]
+      );
+      const isDemoUser =
+        Boolean(userFlags.rows[0]?.is_demo) ||
+        Boolean(userFlags.rows[0]?.auth_subject?.startsWith('demo:'));
+      const liveMcpConfigured = Boolean(deps.config.SWIGGY_MCP_URL.trim());
 
       const windowsRes = await getMealWindows(
         deps.db,
@@ -71,22 +80,40 @@ export function registerDiscoveryRoutes(
           ? windowsRes.windows.find((w) => w.id === query.window_id)
           : windowsRes.windows[0]) ?? null;
 
+      const selectedCollegeIds = Array.from(
+        new Set(
+          [
+            query.college_id,
+            me.user.primary_college_id,
+            ...(me.user.selected_locations ?? []).map((l) => l.college_id),
+          ].filter((x): x is string => Boolean(x))
+        )
+      );
+
       const [providerRes, liveVendorCandidates] = await Promise.all([
-        deps.downstream.fetchCandidates({
-          area_id: query.area_id ?? me.user.campus_zone_id,
-          cuisine: query.cuisine ?? null,
-          budget_band: query.budget_band ?? me.preferences.budget_band,
-        }),
+        isDemoUser || liveMcpConfigured
+          ? deps.downstream.fetchCandidates({
+              area_id: query.area_id ?? me.user.campus_zone_id,
+              cuisine: query.cuisine ?? null,
+              budget_band: query.budget_band ?? me.preferences.budget_band,
+            })
+          : Promise.resolve({
+              candidates: [],
+              provider_mode: 'live_mcp' as const,
+              freshness: 'provider_live' as const,
+            }),
         fetchLiveVendorCandidates(deps.db, {
           area_id: query.area_id ?? me.user.campus_zone_id,
           cuisine: query.cuisine ?? null,
           budget_band: query.budget_band ?? me.preferences.budget_band,
+          college_ids: selectedCollegeIds,
+          selected_locations: me.user.selected_locations ?? [],
         }),
       ]);
 
       const mergedCandidates = [...liveVendorCandidates, ...providerRes.candidates];
-      const effectiveMode = liveVendorCandidates.length > 0 ? 'live_mcp' : providerRes.provider_mode;
-      const effectiveFreshness = liveVendorCandidates.length > 0 ? 'provider_live' : providerRes.freshness;
+      const effectiveMode = liveVendorCandidates.length > 0 || !isDemoUser ? 'live_mcp' : providerRes.provider_mode;
+      const effectiveFreshness = liveVendorCandidates.length > 0 || !isDemoUser ? 'provider_live' : providerRes.freshness;
 
       if (!selectedWindow) {
         return mergeDiscoveryResults({

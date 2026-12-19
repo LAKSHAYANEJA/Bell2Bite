@@ -49,6 +49,12 @@ export default function FoodDetailPage() {
         </div>
       )}
 
+      {item.shop_status === "temporarily_closed" && (
+        <div className="rounded-2xl bg-amber-50 border border-amber-300 px-4 py-3 text-xs font-black text-amber-900">
+          Kitchen Temporarily Closed{item.closure_reason ? `: ${item.closure_reason}` : " — accepting orders once reopened by partner."}
+        </div>
+      )}
+
       <section className="b2b-card p-4 md:p-5 space-y-4">
         <CardVisualBanner
           candidateId={item.id}
@@ -58,7 +64,7 @@ export default function FoodDetailPage() {
           ratingCount={item.menu_highlights[0] ? dishRatings[item.menu_highlights[0].id]?.count : undefined}
           bufferRemaining={item.buffer_remaining_minutes}
           fitsWindow={item.fits_window}
-          isAvailable={item.is_available}
+          isAvailable={item.is_available && item.shop_status !== "temporarily_closed"}
           rank={item.rank}
           tall
         />
@@ -68,7 +74,8 @@ export default function FoodDetailPage() {
             <div>
               <h1 className="text-2xl font-black text-[#160b3b] tracking-tight">{item.restaurant_name}</h1>
               <p className="text-xs text-slate-500 font-medium mt-0.5">
-                {item.area_zone} · {item.cuisines.join(" · ")} · {item.freshness_label}
+                {item.campus_spot_name || item.exact_landmark || item.area_zone}
+                {item.college_name ? ` · ${item.college_name}` : ""} · {item.cuisines.join(" · ")} · {item.freshness_label}
               </p>
             </div>
             <span className="px-3.5 py-1.5 rounded-full bg-[#160b3b] text-[#b6f542] text-xs font-black">
@@ -81,7 +88,7 @@ export default function FoodDetailPage() {
             usableMinutes={activeWindow.usable_minutes}
             nextClassTime={activeWindow.next_class_time}
             fitsWindow={item.fits_window}
-            isAvailable={item.is_available}
+            isAvailable={item.is_available && item.shop_status !== "temporarily_closed"}
           />
         </div>
 
@@ -96,12 +103,20 @@ export default function FoodDetailPage() {
           </div>
           <div className="bg-[#faf7f2] rounded-2xl p-3">
             <div className="text-[11px] text-slate-500 font-semibold">Your Free Break</div>
-            <div className="text-base font-black text-violet-700">{activeWindow.usable_minutes} min</div>
+            <div className="text-base font-black text-violet-700">
+              {activeWindow.usable_minutes >= 120
+                ? `${Math.floor(activeWindow.usable_minutes / 60)}h ${activeWindow.usable_minutes % 60}m`
+                : `${activeWindow.usable_minutes} min`}
+            </div>
           </div>
           <div className="bg-[#b6f542]/30 rounded-2xl p-3">
             <div className="text-[11px] text-[#160b3b] font-semibold">Time Cushion</div>
             <div className="text-base font-black text-[#160b3b]">
-              {item.buffer_remaining_minutes >= 0 ? `+${item.buffer_remaining_minutes} min` : `${item.buffer_remaining_minutes} min`}
+              {activeWindow.usable_minutes >= 120
+                ? `Fits (${item.total_eta_minutes}m ETA)`
+                : item.buffer_remaining_minutes >= 0
+                  ? `+${item.buffer_remaining_minutes} min`
+                  : `${item.buffer_remaining_minutes} min`}
             </div>
           </div>
         </div>
@@ -119,20 +134,37 @@ export default function FoodDetailPage() {
           {item.menu_highlights.map((dish) => {
             const inTray = tray.find((t) => t.dishId === dish.id);
             const rInfo = dishRatings[dish.id];
+            const shopClosed = item.shop_status === "temporarily_closed" || item.shop_status === "permanently_closed";
+            const dishSoldOut = Boolean(dish.is_sold_out) || dish.is_available === false || dish.stock_quantity === 0;
+            const lowStock =
+              !dishSoldOut && typeof dish.stock_quantity === "number" && dish.stock_quantity > 0 && dish.stock_quantity <= 5;
             return (
               <div key={dish.id} className="py-3.5 flex items-center justify-between gap-3">
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-black text-sm text-[#160b3b]">{dish.name}</span>
                     {dish.tags.map((tag) => (
                       <span key={tag} className="px-2 py-0.5 rounded-full bg-orange-50 text-[#ff5a1f] text-[10px] font-black">
                         {tag}
                       </span>
                     ))}
+                    {dishSoldOut && (
+                      <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-black">
+                        Sold Out
+                      </span>
+                    )}
+                    {lowStock && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">
+                        Only {dish.stock_quantity} left
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs text-slate-500 font-semibold flex items-center gap-2">
                     <span className="font-black text-[#160b3b]">₹{dish.price_inr}</span>
                     <span>· {dish.prep_minutes}m prep</span>
+                    {typeof dish.stock_quantity === "number" && dish.stock_quantity > 5 && (
+                      <span>· {dish.stock_quantity} left</span>
+                    )}
                     {rInfo && (
                       <span className="inline-flex items-center gap-0.5 text-amber-600 font-bold">
                         <Star className="w-3 h-3 fill-amber-400 text-amber-500" /> {rInfo.avg}
@@ -141,14 +173,19 @@ export default function FoodDetailPage() {
                   </div>
                 </div>
 
-                {item.is_available &&
-                  (inTray ? (
+                {!shopClosed && !dishSoldOut ? (
+                  inTray ? (
                     <div className="flex items-center gap-2 rounded-full bg-[#160b3b] text-white px-3 py-1.5 text-xs font-black">
                       <button type="button" onClick={() => updateTrayQty(dish.id, -1)} className="cursor-pointer">
                         <Minus className="w-3.5 h-3.5" />
                       </button>
                       <span>{inTray.qty}</span>
-                      <button type="button" onClick={() => updateTrayQty(dish.id, 1)} className="cursor-pointer">
+                      <button
+                        type="button"
+                        disabled={typeof dish.stock_quantity === "number" && inTray.qty >= dish.stock_quantity}
+                        onClick={() => updateTrayQty(dish.id, 1)}
+                        className="cursor-pointer disabled:opacity-40"
+                      >
                         <Plus className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -160,7 +197,12 @@ export default function FoodDetailPage() {
                     >
                       + Add to Tray
                     </button>
-                  ))}
+                  )
+                ) : (
+                  <span className="px-3 py-1.5 rounded-full bg-slate-100 text-slate-500 text-[11px] font-bold">
+                    {shopClosed ? "Closed" : "Sold Out"}
+                  </span>
+                )}
               </div>
             );
           })}
@@ -178,6 +220,13 @@ export default function FoodDetailPage() {
                 const res = await placeCampusOrder();
                 if (res.ok) {
                   confetti({ particleCount: 70, spread: 70 });
+                  const ord = res.order;
+                  setPlacedMsg(
+                    ord
+                      ? `Order ${ord.order_number || ord.pickup_code} placed at ${new Date(ord.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · Pickup ${ord.pickup_code}`
+                      : res.message
+                  );
+                } else {
                   setPlacedMsg(res.message);
                 }
               }}

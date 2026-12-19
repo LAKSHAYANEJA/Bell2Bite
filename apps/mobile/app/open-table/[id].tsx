@@ -263,12 +263,29 @@ export default function OpenTableDetailScreen() {
 
         <Text style={styles.title}>{table.title}</Text>
         <Text style={styles.meta}>
-          Host: {table.host_display_name} · {table.area_label}
+          Host: {table.host_display_name} · {table.custom_spot_name || table.area_label}
         </Text>
         <Text style={styles.meta}>
           Starts: {formatIsoDateTimeShort(table.start_at, timezone)}
           {table.end_at ? ` – ${formatIsoDateTimeShort(table.end_at, timezone)}` : ''}
         </Text>
+
+        {table.partner_venue_name ? (
+          <View style={styles.rulesBox}>
+            <Text style={styles.rulesLabel}>
+              Venue Reservation · {table.partner_venue_name}
+            </Text>
+            <Text style={styles.rulesBody}>
+              Status:{' '}
+              {table.partner_ack_status === 'pending'
+                ? 'Awaiting shop confirmation'
+                : (table.partner_ack_status ?? 'none').toUpperCase()}
+              {table.partner_ack_status === 'declined' && table.partner_decline_reason
+                ? ` — ${table.partner_decline_reason}`
+                : ''}
+            </Text>
+          </View>
+        ) : null}
 
         <View style={styles.tagRow}>
           <StatusPill label={formatSlugLabel(table.cuisine)} tone="neutral" compact />

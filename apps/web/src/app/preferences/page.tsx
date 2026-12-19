@@ -13,13 +13,18 @@ import {
   Utensils,
   Wallet,
 } from "lucide-react";
-import type { DietaryPreference } from "@/contracts";
-import { ZONE_LABELS } from "@/lib/core-api";
+import type { CampusPersona, CampusSpot, DietaryPreference, SelectedLocation } from "@/contracts";
+import { PlaceLocationSelector } from "@/components/PlaceLocationSelector";
 import { useBell2Bite } from "@/lib/bell2bite-store";
 
 const DIETS: DietaryPreference[] = ["ALL", "VEG", "VEGAN", "HIGH_PROTEIN", "JAIN"];
 const BUFFERS = [5, 10, 15, 20, 25];
 const ALL_CUISINES = ["North Indian", "South Indian", "Bowls", "Wraps", "Salads", "Biryani", "Beverages"];
+const PERSONAS: Array<{ value: CampusPersona; label: string }> = [
+  { value: "student", label: "Student" },
+  { value: "teacher", label: "Teacher / Faculty" },
+  { value: "staff", label: "College Staff" },
+];
 
 function SwitchToggle({
   checked,
@@ -52,11 +57,14 @@ function SwitchToggle({
 
 export default function PreferencesPage() {
   const router = useRouter();
-  const { profile, timetable, campusOrders, updateProfile, signOut } = useBell2Bite();
+  const { profile, timetable, campusOrders, collegeSpots, updateProfile, signOut } = useBell2Bite();
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [editingIdentity, setEditingIdentity] = useState(false);
   const [draftName, setDraftName] = useState(profile.display_name);
-  const [draftZone, setDraftZone] = useState(profile.campus_zone_id ?? "central_canteen");
+  const [draftZone, setDraftZone] = useState(profile.campus_zone_id ?? "Main Campus");
+  const [draftPersona, setDraftPersona] = useState<CampusPersona>(profile.campus_persona ?? "student");
+  const [draftLocations, setDraftLocations] = useState<SelectedLocation[]>(profile.selected_locations ?? []);
+  const [draftSpots, setDraftSpots] = useState<CampusSpot[]>(collegeSpots);
 
   const notify = (msg: string) => {
     setSavedBanner(msg);
@@ -84,10 +92,14 @@ export default function PreferencesPage() {
     if (!draftName.trim()) return;
     await updateProfile({
       display_name: draftName.trim(),
-      campus_zone_id: draftZone,
+      campus_zone_id: draftZone.trim() || "Main Campus",
+      campus_persona: draftPersona,
+      selected_locations: draftLocations,
+      primary_college_id: draftLocations[0]?.college_id ?? profile.primary_college_id ?? null,
+      campus_name: draftLocations[0]?.college_name ?? draftLocations[0]?.label ?? profile.campus,
     });
     setEditingIdentity(false);
-    notify("Profile details updated!");
+    notify("Profile & campus locations updated!");
   };
 
   return (
@@ -107,9 +119,19 @@ export default function PreferencesPage() {
               )}
             </div>
             <p className="text-xs text-slate-200 mt-0.5 flex flex-wrap items-center gap-2">
+              <span className="px-2 py-0.5 rounded-full bg-white/15 text-[#b6f542] text-[10px] font-black uppercase">
+                {profile.campus_persona === "teacher"
+                  ? "Teacher / Faculty"
+                  : profile.campus_persona === "staff"
+                    ? "College Staff"
+                    : "Student"}
+              </span>
               <span className="flex items-center gap-1">
                 <MapPin className="w-3.5 h-3.5 text-[#b6f542]" /> {profile.campus}
               </span>
+              {profile.selected_locations && profile.selected_locations.length > 1 && (
+                <span>+{profile.selected_locations.length - 1} more area(s)</span>
+              )}
               {profile.email && <span>· {profile.email}</span>}
               {profile.department_or_batch && <span>· {profile.department_or_batch}</span>}
             </p>
@@ -121,12 +143,15 @@ export default function PreferencesPage() {
             type="button"
             onClick={() => {
               setDraftName(profile.display_name);
-              setDraftZone(profile.campus_zone_id ?? "central_canteen");
+              setDraftZone(profile.campus_zone_id ?? "Main Campus");
+              setDraftPersona(profile.campus_persona ?? "student");
+              setDraftLocations(profile.selected_locations ?? []);
+              setDraftSpots(collegeSpots);
               setEditingIdentity((v) => !v);
             }}
             className="px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
           >
-            <Pencil className="w-3.5 h-3.5" /> Edit Info
+            <Pencil className="w-3.5 h-3.5" /> Edit Info &amp; Locations
           </button>
           <button
             type="button"
@@ -148,38 +173,84 @@ export default function PreferencesPage() {
       )}
 
       {editingIdentity && (
-        <form onSubmit={handleSaveIdentity} className="b2b-card p-5 grid sm:grid-cols-3 gap-3 items-end">
-          <label className="space-y-1 text-xs">
-            <span className="font-bold text-slate-700">Display Name</span>
-            <input
-              type="text"
-              required
-              minLength={2}
-              value={draftName}
-              onChange={(e) => setDraftName(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-semibold"
+        <form onSubmit={handleSaveIdentity} className="b2b-card p-5 space-y-4">
+          <div className="grid sm:grid-cols-3 gap-3 items-end">
+            <label className="space-y-1 text-xs">
+              <span className="font-bold text-slate-700">Display Name</span>
+              <input
+                type="text"
+                required
+                minLength={2}
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-semibold"
+              />
+            </label>
+            <label className="space-y-1 text-xs">
+              <span className="font-bold text-slate-700">Role on Campus</span>
+              <select
+                value={draftPersona}
+                onChange={(e) => setDraftPersona(e.target.value as CampusPersona)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 font-semibold"
+              >
+                {PERSONAS.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1 text-xs">
+              <span className="font-bold text-slate-700">Usual Campus Spot</span>
+              {draftSpots.length > 0 ? (
+                <select
+                  value={draftZone}
+                  onChange={(e) => setDraftZone(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-semibold"
+                >
+                  {draftSpots.map((spot) => (
+                    <option key={spot.id} value={spot.name}>
+                      {spot.name}
+                    </option>
+                  ))}
+                  {!draftSpots.some((s) => s.name === draftZone) && draftZone && (
+                    <option value={draftZone}>{draftZone}</option>
+                  )}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={draftZone}
+                  onChange={(e) => setDraftZone(e.target.value)}
+                  placeholder="e.g., Main Gate, Student Center"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-semibold"
+                />
+              )}
+            </label>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="text-xs font-bold text-slate-700 block">
+              Selected Campus / Village Locations (Shops sync from all pinned spots)
+            </span>
+            <PlaceLocationSelector
+              selectedLocations={draftLocations}
+              onChangeLocations={(next) => setDraftLocations(next)}
+              onSpotsLoaded={(spots) => {
+                setDraftSpots(spots);
+                if (spots[0] && !draftZone) setDraftZone(spots[0].name);
+              }}
             />
-          </label>
-          <label className="space-y-1 text-xs">
-            <span className="font-bold text-slate-700">Usual Campus Spot</span>
-            <select
-              value={draftZone}
-              onChange={(e) => setDraftZone(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-semibold"
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              className="px-5 py-2.5 rounded-xl bg-[#ff5a1f] text-white text-xs font-black cursor-pointer"
             >
-              {Object.entries(ZONE_LABELS).map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="submit"
-            className="px-4 py-2.5 rounded-xl bg-[#ff5a1f] text-white text-xs font-black cursor-pointer"
-          >
-            Save Changes
-          </button>
+              Save Changes &amp; Sync Locations
+            </button>
+          </div>
         </form>
       )}
 
@@ -338,7 +409,7 @@ export default function PreferencesPage() {
               <Store className="w-5 h-5 text-[#b6f542]" />
               <div>
                 <div className="text-xs font-black">Own a Shop, Canteen or Food Booth?</div>
-                <div className="text-[11px] text-slate-300">Open the Partner Store Admin Portal</div>
+                <div className="text-[11px] text-slate-300">Open the Partner &amp; University Admin Portal</div>
               </div>
             </div>
             <span className="px-3 py-1 rounded-full bg-[#b6f542] text-[#160b3b] text-[11px] font-black">
@@ -347,6 +418,42 @@ export default function PreferencesPage() {
           </a>
         </div>
       </div>
+
+      {/* Campus Orders Receipt History (Order #, Pickup Code, Date & Time) */}
+      <section className="b2b-card p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-black text-[#160b3b]">Recent Campus Orders ({campusOrders.length})</h2>
+          <span className="text-[11px] font-bold text-slate-500">Auto-synced live with shops</span>
+        </div>
+        {campusOrders.length === 0 ? (
+          <p className="text-xs text-slate-500">No break orders placed yet.</p>
+        ) : (
+          <div className="grid sm:grid-cols-2 gap-3">
+            {campusOrders.slice(0, 8).map((order) => (
+              <div
+                key={order.id}
+                className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-[#160b3b]">
+                    {order.order_number || order.pickup_code} · {order.venue_name}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#160b3b] text-[#b6f542] text-[10px] font-black uppercase">
+                    {order.status.replace(/_/g, " ")}
+                  </span>
+                </div>
+                <div className="text-[11px] font-semibold text-slate-600">
+                  {order.items.map((i) => `${i.qty}× ${i.name}`).join(", ")} · ₹{order.total_inr}
+                </div>
+                <div className="text-[10.5px] font-medium text-slate-500 flex items-center justify-between">
+                  <span>Pickup Code: {order.pickup_code}</span>
+                  <span>{new Date(order.created_at).toLocaleString()}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

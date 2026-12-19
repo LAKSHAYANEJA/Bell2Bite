@@ -3,6 +3,70 @@ export type SourceMode = "swiggy_mcp" | "demo_swiggy_adapter";
 export type ScoreBand = "HIGH" | "GOOD" | "TIGHT";
 export type JoinRequestStatus = "PENDING" | "ACCEPTED" | "DECLINED" | "CANCELLED";
 export type DemoAccountKey = "maya" | "arjun" | "rohan" | "canteen_partner";
+export type CampusPersona = "student" | "teacher" | "staff";
+
+export interface SelectedLocation {
+  id: string;
+  label: string;
+  college_id?: string | null;
+  college_name?: string | null;
+  spot_id?: string | null;
+  lat: number;
+  lng: number;
+}
+
+export interface PlaceCandidate {
+  source: string;
+  college_id?: string | null;
+  osm_place_id?: string | null;
+  name: string;
+  place_label: string;
+  city_or_village?: string | null;
+  district?: string | null;
+  state?: string | null;
+  pincode?: string | null;
+  country: string;
+  lat: number;
+  lng: number;
+  spots_count?: number;
+  venues_count?: number;
+}
+
+export interface CampusSpot {
+  id: string;
+  college_id: string;
+  name: string;
+  category: "gate" | "canteen_hub" | "academic_block" | "hostel_hub" | "landmark";
+  map_lat: number;
+  map_lng: number;
+  description: string | null;
+  is_official: boolean;
+  created_at: string;
+}
+
+export interface CollegeSummary {
+  id: string;
+  name: string;
+  short_name?: string | null;
+  place_label: string;
+  city_or_village?: string | null;
+  district?: string | null;
+  state?: string | null;
+  lat: number;
+  lng: number;
+  spots?: CampusSpot[];
+}
+
+export interface NotificationItem {
+  id: string;
+  recipient_user_id: string;
+  category: string;
+  title: string;
+  body: string;
+  payload: Record<string, unknown>;
+  is_read: boolean;
+  created_at: string;
+}
 
 export interface UserProfile {
   id: string;
@@ -12,6 +76,9 @@ export interface UserProfile {
   onboarding_completed?: boolean;
   campus: string;
   campus_name?: string | null;
+  campus_persona?: CampusPersona;
+  primary_college_id?: string | null;
+  selected_locations?: SelectedLocation[];
   department_or_batch?: string | null;
   phone?: string | null;
   campus_zone_id?: string | null;
@@ -56,6 +123,9 @@ export interface MenuItem {
   name: string;
   price_inr: number;
   is_veg: boolean;
+  is_available?: boolean;
+  stock_quantity?: number | null;
+  is_sold_out?: boolean;
   calories_approx?: number;
   prep_minutes: number;
   discount_percent?: number;
@@ -69,6 +139,14 @@ export interface FoodCandidate {
   venue_type_label?: string;
   area_zone: string;
   area_id?: string;
+  college_id?: string | null;
+  college_name?: string | null;
+  campus_spot_name?: string | null;
+  exact_landmark?: string | null;
+  map_lat?: number | null;
+  map_lng?: number | null;
+  shop_status?: "open" | "temporarily_closed" | "permanently_closed";
+  closure_reason?: string | null;
   cuisines: string[];
   is_veg_friendly: boolean;
   rating: number;
@@ -129,11 +207,22 @@ export interface OpenTable {
   map_lat?: number | null;
   map_lng?: number | null;
   is_demo?: boolean;
+  college_id?: string | null;
+  campus_spot_id?: string | null;
+  custom_spot_name?: string | null;
+  target_audience?: "students_primary" | "all_campus";
+  partner_venue_id?: string | null;
+  partner_venue_name?: string | null;
+  partner_ack_status?: "none" | "pending" | "acknowledged" | "accepted" | "declined";
+  partner_decline_reason?: string | null;
   requests: OpenTableJoinRequest[];
 }
 
 export interface CampusOrderRecord {
   id: string;
+  order_number?: string;
+  student_name?: string;
+  student_persona?: string | null;
   venue_id: string | null;
   venue_name: string;
   items: Array<{ item_id: string; name: string; qty: number; unit_price_inr: number }>;
@@ -165,6 +254,13 @@ export interface VendorVenuePublic {
   name: string;
   venue_type: "shop" | "canteen" | "restaurant" | "food_booth";
   campus_zone_id: string;
+  college_id?: string | null;
+  college_name?: string | null;
+  campus_spot_id?: string | null;
+  campus_spot_name?: string | null;
+  exact_landmark?: string | null;
+  shop_status?: "open" | "temporarily_closed" | "permanently_closed";
+  closure_reason?: string | null;
   address_line: string;
   map_lat: number | null;
   map_lng: number | null;
@@ -189,6 +285,8 @@ export interface VendorMenuItemPublic {
   prep_minutes: number;
   is_veg: boolean;
   is_available: boolean;
+  stock_quantity?: number | null;
+  is_sold_out?: boolean;
   discount_percent: number;
   description: string | null;
   image_key: string | null;

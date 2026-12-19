@@ -17,7 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { MealWindow, TimetableSlot } from "@/contracts";
-import { getTodayIstDate, getWeekdayFromIsoDate, ZONE_LABELS } from "@/lib/core-api";
+import { formatBreakMins, getTodayIstDate, getWeekdayFromIsoDate, ZONE_LABELS } from "@/lib/core-api";
 import { useBell2Bite } from "@/lib/bell2bite-store";
 
 interface HeroSpotlightProps {
@@ -134,7 +134,7 @@ export function HeroSpotlightCarousel({
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#b6f542] text-[#160b3b] text-[10.5px] font-black uppercase tracking-wider">
-                <Zap className="w-3 h-3" /> {activeWindow.usable_minutes} Min Break Ready
+                <Zap className="w-3 h-3" /> {formatBreakMins(activeWindow.usable_minutes)} Break Ready
               </span>
               {liveDealCount > 0 && (
                 <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#ff5a1f] text-white text-[10.5px] font-black">
@@ -188,7 +188,7 @@ export function HeroSpotlightCarousel({
                     : "bg-white/10 text-slate-200 hover:bg-white/20"
                 }`}
               >
-                {mw.start_time} – {mw.end_time} ({mw.usable_minutes}m)
+                {mw.start_time} – {mw.end_time} ({formatBreakMins(mw.usable_minutes)})
               </button>
             ))}
           </div>

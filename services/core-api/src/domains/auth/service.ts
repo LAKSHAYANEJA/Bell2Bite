@@ -34,6 +34,10 @@ interface UserAuthRow {
   email_verified: boolean;
   onboarding_completed: boolean;
   campus_name: string | null;
+  campus_persona?: 'student' | 'teacher' | 'staff';
+  primary_college_id?: string | null;
+  selected_locations?: AuthSessionResponse['user']['selected_locations'];
+  managed_college_id?: string | null;
   department_or_batch: string | null;
   phone: string | null;
   campus_zone_id: string | null;
@@ -74,6 +78,10 @@ function mapUserProfile(row: UserAuthRow) {
     email_verified: row.email_verified,
     onboarding_completed: row.onboarding_completed,
     campus_name: row.campus_name,
+    campus_persona: row.campus_persona ?? 'student',
+    primary_college_id: row.primary_college_id ?? null,
+    selected_locations: Array.isArray(row.selected_locations) ? row.selected_locations : [],
+    managed_college_id: row.managed_college_id ?? null,
     department_or_batch: row.department_or_batch,
     phone: row.phone,
     campus_zone_id: row.campus_zone_id as AuthSessionResponse['user']['campus_zone_id'],
@@ -126,15 +134,23 @@ export async function registerAccount(
 ): Promise<RegisterAccountResponse> {
   const input = RegisterAccountRequestSchema.parse(rawInput);
   const normalizedEmail = input.email.trim().toLowerCase();
-  const targetRole: UserRole = input.account_type === 'vendor' ? 'admin' : 'student';
-  const otpPurpose: OtpEmailPurpose =
-    input.account_type === 'vendor' ? 'vendor_verify' : 'signup_verify';
+  const isPartnerAccount =
+    input.account_type === 'vendor' || input.account_type === 'university_admin';
+  const targetRole: UserRole = isPartnerAccount ? 'admin' : 'student';
+  const persona: 'student' | 'teacher' | 'staff' =
+    input.account_type === 'teacher'
+      ? 'teacher'
+      : input.account_type === 'staff'
+      ? 'staff'
+      : 'student';
+  const otpPurpose: OtpEmailPurpose = isPartnerAccount ? 'vendor_verify' : 'signup_verify';
   const pwHash = hashPassword(input.password);
 
   const user = await db.withTransaction(async (client) => {
     const existingRes = await client.query<UserAuthRow>(
       `SELECT id, display_name, email, password_hash, email_verified, onboarding_completed,
-              campus_name, department_or_batch, phone, campus_zone_id, role, status, created_at
+              campus_name, campus_persona, primary_college_id, selected_locations, managed_college_id,
+              department_or_batch, phone, campus_zone_id, role, status, created_at
        FROM users
        WHERE lower(email) = $1 OR auth_subject = $2
        LIMIT 1`,
@@ -153,11 +169,12 @@ export async function registerAccount(
              email = $3,
              password_hash = $4,
              role = $5::user_role,
+             campus_persona = $6,
              is_demo = false,
              updated_at = now()
          WHERE id = $1
          RETURNING id, display_name`,
-        [existing.id, input.display_name, normalizedEmail, pwHash, targetRole]
+        [existing.id, input.display_name, normalizedEmail, pwHash, targetRole, persona]
       );
       return updated.rows[0];
     }
@@ -165,11 +182,11 @@ export async function registerAccount(
     const inserted = await client.query<{ id: string; display_name: string }>(
       `INSERT INTO users (
          auth_subject, display_name, email, password_hash,
-         email_verified, onboarding_completed, role, status, is_demo
+         email_verified, onboarding_completed, role, campus_persona, status, is_demo
        )
-       VALUES ($1, $2, $3, $4, false, false, $5::user_role, 'active', false)
+       VALUES ($1, $2, $3, $4, false, false, $5::user_role, $6, 'active', false)
        RETURNING id, display_name`,
-      [`email:${normalizedEmail}`, input.display_name, normalizedEmail, pwHash, targetRole]
+      [`email:${normalizedEmail}`, input.display_name, normalizedEmail, pwHash, targetRole, persona]
     );
 
     const userId = inserted.rows[0].id;
@@ -264,7 +281,7 @@ export async function verifyEmailOtp(
   const input = VerifyEmailOtpRequestSchema.parse(rawInput);
   const email = input.email.trim().toLowerCase();
   const purposes: OtpEmailPurpose[] =
-    input.account_type === 'vendor'
+    input.account_type === 'vendor' || input.account_type === 'university_admin'
       ? ['vendor_verify', 'signup_verify']
       : ['signup_verify', 'vendor_verify'];
 
@@ -319,7 +336,8 @@ export async function verifyEmailOtp(
            updated_at = now()
        WHERE lower(email) = $1
        RETURNING id, display_name, email, password_hash, email_verified, onboarding_completed,
-                 campus_name, department_or_batch, phone, campus_zone_id, role, status, created_at`,
+                 campus_name, campus_persona, primary_college_id, selected_locations, managed_college_id,
+                 department_or_batch, phone, campus_zone_id, role, status, created_at`,
       [email]
     );
     return userRes.rows[0];
@@ -351,7 +369,8 @@ export async function loginWithPassword(
 
   const userRes = await db.query<UserAuthRow>(
     `SELECT id, display_name, email, password_hash, email_verified, onboarding_completed,
-            campus_name, department_or_batch, phone, campus_zone_id, role, status, created_at
+            campus_name, campus_persona, primary_college_id, selected_locations, managed_college_id,
+            department_or_batch, phone, campus_zone_id, role, status, created_at
      FROM users
      WHERE lower(email) = $1
      LIMIT 1`,
@@ -513,7 +532,8 @@ export async function resetPasswordWithOtp(
            updated_at = now()
        WHERE lower(email) = $1
        RETURNING id, display_name, email, password_hash, email_verified, onboarding_completed,
-                 campus_name, department_or_batch, phone, campus_zone_id, role, status, created_at`,
+                 campus_name, campus_persona, primary_college_id, selected_locations, managed_college_id,
+                 department_or_batch, phone, campus_zone_id, role, status, created_at`,
       [email, pwHash]
     );
     return userRes.rows[0];
@@ -547,15 +567,21 @@ export async function completeOnboarding(
     await client.query(
       `UPDATE users
        SET campus_name = $2,
-           campus_zone_id = $3,
-           department_or_batch = $4,
-           phone = $5,
+           campus_persona = $3,
+           primary_college_id = $4::uuid,
+           selected_locations = $5::jsonb,
+           campus_zone_id = $6,
+           department_or_batch = $7,
+           phone = $8,
            onboarding_completed = true,
            updated_at = now()
        WHERE id = $1`,
       [
         userId,
         input.campus_name,
+        input.campus_persona ?? 'student',
+        input.primary_college_id ?? null,
+        JSON.stringify(input.selected_locations ?? []),
         input.campus_zone_id,
         input.department_or_batch ?? null,
         input.phone ?? null,

@@ -63,6 +63,11 @@ const ConfigSchema = z.object({
     .enum(['true', 'false'])
     .default('true')
     .transform((v) => v === 'true'),
+  ELASTICSEARCH_URL: z.string().optional().default(''),
+  ELASTICSEARCH_API_KEY: z.string().optional().default(''),
+  ELASTICSEARCH_INDEX: z.string().default('bell2bite_places'),
+  PHOTON_BASE_URL: z.string().default('https://photon.komoot.io'),
+  NOMINATIM_BASE_URL: z.string().default('https://nominatim.openstreetmap.org'),
 });
 
 export type AppConfig = z.infer<typeof ConfigSchema>;

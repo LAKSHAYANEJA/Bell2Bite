@@ -9,6 +9,7 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Clock,
+  MapPin,
   Minus,
   Plus,
   Search,
@@ -17,7 +18,9 @@ import {
   Store,
   X,
 } from "lucide-react";
+import type { SelectedLocation } from "@/contracts";
 import { BreakFitMeter, CardVisualBanner } from "@/components/FoodVisuals";
+import { PlaceLocationSelector } from "@/components/PlaceLocationSelector";
 import {
   HeroSpotlightCarousel,
   QuickPickAutoCarousel,
@@ -80,6 +83,7 @@ export default function Bell2BiteHomePage() {
   const [showTraySheet, setShowTraySheet] = useState(false);
   const [orderNote, setOrderNote] = useState("");
   const [orderSuccessMsg, setOrderSuccessMsg] = useState<string | null>(null);
+  const [showLocationSwitcher, setShowLocationSwitcher] = useState(false);
 
   const { data: rankResult, isFetching } = useQuery({
     queryKey: [
@@ -151,9 +155,24 @@ export default function Bell2BiteHomePage() {
     setOrderNote("");
     if (res.ok) {
       confetti({ particleCount: 75, spread: 70, origin: { y: 0.7 } });
-      setOrderSuccessMsg(res.message);
-      setTimeout(() => setOrderSuccessMsg(null), 5000);
+      const ord = res.order;
+      setOrderSuccessMsg(
+        ord
+          ? `Order ${ord.order_number || ord.pickup_code} confirmed at ${new Date(ord.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · Pickup ${ord.pickup_code}`
+          : res.message
+      );
+      setTimeout(() => setOrderSuccessMsg(null), 6500);
     }
+  };
+
+  const activeLocations = profile.selected_locations ?? [];
+
+  const handleUpdateLocations = (next: SelectedLocation[]) => {
+    void updateProfile({
+      selected_locations: next,
+      primary_college_id: next[0]?.college_id ?? null,
+      campus_name: next[0]?.college_name ?? next[0]?.label ?? profile.campus,
+    });
   };
 
   const renderSearchBar = (compact = false) => (
@@ -217,6 +236,47 @@ export default function Bell2BiteHomePage() {
         mobileSearchSlot={renderSearchBar(true)}
       />
 
+      {/* Live Campus / Multi-Location Sync Bar */}
+      <section className="b2b-glass rounded-3xl px-4 py-3 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="font-black text-[#160b3b] flex items-center gap-1">
+              <MapPin className="w-3.5 h-3.5 text-[#ff5a1f]" /> Showing live shops for:
+            </span>
+            {activeLocations.length > 0 ? (
+              activeLocations.map((loc) => (
+                <span
+                  key={loc.id}
+                  className="px-2.5 py-0.5 rounded-full bg-[#160b3b] text-[#b6f542] text-[11px] font-black"
+                >
+                  {loc.label}
+                </span>
+              ))
+            ) : (
+              <span className="px-2.5 py-0.5 rounded-full bg-orange-50 text-[#ff5a1f] text-[11px] font-black">
+                {profile.campus}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowLocationSwitcher((v) => !v)}
+            className="px-3.5 py-1.5 rounded-full bg-white border border-slate-200 hover:border-[#ff5a1f] text-xs font-black text-[#160b3b] cursor-pointer transition"
+          >
+            {showLocationSwitcher ? "Done" : "Change / Add Location"}
+          </button>
+        </div>
+
+        {showLocationSwitcher && (
+          <div className="pt-1 border-t border-slate-200/70">
+            <PlaceLocationSelector
+              selectedLocations={activeLocations}
+              onChangeLocations={handleUpdateLocations}
+            />
+          </div>
+        )}
+      </section>
+
       {/* Desktop Translucent Search & Filter Strip */}
       <div className="hidden md:block b2b-glass rounded-3xl p-4 space-y-3">
         {renderSearchBar(false)}
@@ -265,13 +325,19 @@ export default function Bell2BiteHomePage() {
         >
           <div className="space-y-1">
             <div className="text-[11px] font-black uppercase tracking-wider text-[#b6f542]">
-              Live Pickup Order · Code {liveOrder.pickup_code}
+              Order {liveOrder.order_number || liveOrder.pickup_code} · Pickup Code {liveOrder.pickup_code}
             </div>
             <div className="text-base font-black">
               {liveOrder.venue_name} — {ORDER_STAGE_LABEL[liveOrder.status] ?? liveOrder.status}
             </div>
             <div className="text-xs text-slate-300">
-              {liveOrder.items.map((i) => `${i.qty}× ${i.name}`).join(", ")} · ₹{liveOrder.total_inr} · Break {liveOrder.pickup_window_label}
+              {liveOrder.items.map((i) => `${i.qty}× ${i.name}`).join(", ")} · ₹{liveOrder.total_inr} · Placed{" "}
+              {new Date(liveOrder.created_at).toLocaleString([], {
+                month: "short",
+                day: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
             </div>
           </div>
           <span className="px-4 py-2 rounded-full bg-[#ff5a1f] text-white text-xs font-black">
@@ -334,6 +400,31 @@ export default function Bell2BiteHomePage() {
       {/* Food Discovery Grid with Shimmering Skeleton Handoff */}
       {isFetching && rankedList.length === 0 ? (
         <DiscoveryGridSkeleton />
+      ) : candidates.length === 0 ? (
+        <div className="b2b-card p-8 text-center space-y-3">
+          <Store className="w-8 h-8 text-[#ff5a1f] mx-auto" />
+          <h3 className="text-lg font-black text-[#160b3b]">
+            No live campus shops in {profile.campus} yet
+          </h3>
+          <p className="text-xs text-slate-500 max-w-md mx-auto">
+            Only verified shops, canteens, and food booths registered for your pinned location(s) appear here. Add a nearby village/college location or invite a local shop owner to sign up.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setShowLocationSwitcher(true)}
+              className="px-5 py-2.5 rounded-full bg-[#160b3b] text-[#b6f542] text-xs font-black cursor-pointer"
+            >
+              Add Nearby Location / 1-Tap GPS
+            </button>
+            <Link
+              href="/partner/"
+              className="px-5 py-2.5 rounded-full bg-[#ff5a1f] text-white text-xs font-black"
+            >
+              Register a Shop Partner &rarr;
+            </Link>
+          </div>
+        </div>
       ) : rankedList.length === 0 ? (
         <div className="b2b-card p-8 text-center space-y-3">
           <h3 className="text-lg font-black text-[#160b3b]">No dishes matched these filters</h3>
@@ -393,22 +484,35 @@ export default function Bell2BiteHomePage() {
                       <Link href={`/food/${encodeURIComponent(item.id)}`} className="font-black text-base text-[#160b3b] hover:text-[#ff5a1f] transition">
                         {item.restaurant_name}
                       </Link>
-                      {item.venue_type_label && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#b6f542]/45 text-[#160b3b] text-[10px] font-black shrink-0">
-                          <Store className="w-2.5 h-2.5" /> {item.venue_type_label}
-                        </span>
-                      )}
+                      <div className="flex flex-wrap items-center gap-1 justify-end shrink-0">
+                        {item.shop_status === "temporarily_closed" && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">
+                            Temporarily Closed
+                          </span>
+                        )}
+                        {item.venue_type_label && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#b6f542]/45 text-[#160b3b] text-[10px] font-black">
+                            <Store className="w-2.5 h-2.5" /> {item.venue_type_label}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <p className="text-[11px] text-slate-500 font-semibold">
-                      {item.area_zone} · {item.cuisines.join(", ")} · ₹{item.price_for_one_inr}
+                      {item.campus_spot_name || item.exact_landmark || item.area_zone}
+                      {item.college_name ? ` · ${item.college_name}` : ""} · {item.cuisines.join(", ")} · ₹{item.price_for_one_inr}
                     </p>
+                    {item.shop_status === "temporarily_closed" && item.closure_reason && (
+                      <p className="text-[11px] font-bold text-amber-700">
+                        {item.closure_reason}
+                      </p>
+                    )}
 
                     <BreakFitMeter
                       etaMinutes={item.total_eta_minutes}
                       usableMinutes={activeWindow.usable_minutes}
                       nextClassTime={activeWindow.next_class_time}
                       fitsWindow={item.fits_window}
-                      isAvailable={item.is_available}
+                      isAvailable={item.is_available && item.shop_status !== "temporarily_closed"}
                     />
 
                     <div className="flex flex-wrap gap-1 pt-0.5">
@@ -424,23 +528,49 @@ export default function Bell2BiteHomePage() {
                   </div>
                 </div>
 
-                {topDish && item.is_available && (
+                {topDish && item.is_available && item.shop_status !== "temporarily_closed" && (
                   <div className="rounded-2xl bg-[#faf7f2] border border-slate-200/80 p-2.5 flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-xs font-extrabold text-[#160b3b] truncate">{topDish.name}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-extrabold text-[#160b3b] truncate">{topDish.name}</span>
+                        {(topDish.is_sold_out || topDish.stock_quantity === 0) && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[9.5px] font-black shrink-0">
+                            Sold Out
+                          </span>
+                        )}
+                        {!topDish.is_sold_out &&
+                          typeof topDish.stock_quantity === "number" &&
+                          topDish.stock_quantity > 0 &&
+                          topDish.stock_quantity <= 5 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[9.5px] font-black shrink-0">
+                              {topDish.stock_quantity} left
+                            </span>
+                          )}
+                      </div>
                       <div className="text-[11px] text-slate-500 font-bold">
                         ₹{topDish.price_inr} · {topDish.prep_minutes}m prep
                         {topDish.discount_percent ? ` · ${topDish.discount_percent}% OFF` : ""}
                       </div>
                     </div>
 
-                    {inTray ? (
+                    {topDish.is_sold_out || topDish.stock_quantity === 0 ? (
+                      <span className="px-3 py-1 rounded-full bg-slate-200 text-slate-600 text-[11px] font-black shrink-0">
+                        Sold Out
+                      </span>
+                    ) : inTray ? (
                       <div className="flex items-center gap-2 rounded-full bg-[#160b3b] text-white px-2.5 py-1 text-xs font-black">
                         <button type="button" onClick={() => updateTrayQty(topDish.id, -1)} className="cursor-pointer">
                           <Minus className="w-3.5 h-3.5" />
                         </button>
                         <span>{inTray.qty}</span>
-                        <button type="button" onClick={() => updateTrayQty(topDish.id, 1)} className="cursor-pointer">
+                        <button
+                          type="button"
+                          disabled={
+                            typeof topDish.stock_quantity === "number" && inTray.qty >= topDish.stock_quantity
+                          }
+                          onClick={() => updateTrayQty(topDish.id, 1)}
+                          className="cursor-pointer disabled:opacity-40"
+                        >
                           <Plus className="w-3.5 h-3.5" />
                         </button>
                       </div>

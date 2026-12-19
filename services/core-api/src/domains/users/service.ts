@@ -16,6 +16,10 @@ interface MeRow {
   email_verified: boolean;
   onboarding_completed: boolean;
   campus_name: string | null;
+  campus_persona?: MeResponse['user']['campus_persona'];
+  primary_college_id?: string | null;
+  selected_locations?: MeResponse['user']['selected_locations'];
+  managed_college_id?: string | null;
   department_or_batch: string | null;
   phone: string | null;
   campus_zone_id: string | null;
@@ -45,6 +49,10 @@ function mapMeRow(row: MeRow): MeResponse {
       email_verified: row.email_verified,
       onboarding_completed: row.onboarding_completed,
       campus_name: row.campus_name ?? null,
+      campus_persona: row.campus_persona ?? 'student',
+      primary_college_id: row.primary_college_id ?? null,
+      selected_locations: Array.isArray(row.selected_locations) ? row.selected_locations : [],
+      managed_college_id: row.managed_college_id ?? null,
       department_or_batch: row.department_or_batch ?? null,
       phone: row.phone ?? null,
       campus_zone_id: row.campus_zone_id as MeResponse['user']['campus_zone_id'],
@@ -78,7 +86,8 @@ export async function getMe(db: DbHandle, userId: string): Promise<MeResponse> {
     `
     SELECT
       u.id, u.display_name, u.email, u.email_verified, u.onboarding_completed,
-      u.campus_name, u.department_or_batch, u.phone,
+      u.campus_name, u.campus_persona, u.primary_college_id, u.selected_locations, u.managed_college_id,
+      u.department_or_batch, u.phone,
       u.campus_zone_id, u.role, u.status, u.created_at,
       p.cuisine_preferences, p.budget_band, p.max_budget_minor, p.currency,
       p.dietary_preferences, p.default_safety_buffer_minutes, p.default_min_window_minutes,
@@ -105,13 +114,26 @@ export async function updatePreferences(
   const input: UpdatePreferencesRequest = UpdatePreferencesRequestSchema.parse(rawInput);
 
   await db.withTransaction(async (client) => {
-    if (input.display_name !== undefined || input.campus_zone_id !== undefined) {
+    if (
+      input.display_name !== undefined ||
+      input.campus_zone_id !== undefined ||
+      input.campus_name !== undefined ||
+      input.campus_persona !== undefined ||
+      input.department_or_batch !== undefined ||
+      input.primary_college_id !== undefined ||
+      input.selected_locations !== undefined
+    ) {
       await client.query(
         `
         UPDATE users
         SET
           display_name = COALESCE($2, display_name),
           campus_zone_id = CASE WHEN $3::boolean THEN $4 ELSE campus_zone_id END,
+          campus_name = CASE WHEN $5::boolean THEN $6 ELSE campus_name END,
+          campus_persona = COALESCE($7, campus_persona),
+          department_or_batch = CASE WHEN $8::boolean THEN $9 ELSE department_or_batch END,
+          primary_college_id = CASE WHEN $10::boolean THEN $11::uuid ELSE primary_college_id END,
+          selected_locations = CASE WHEN $12::boolean THEN $13::jsonb ELSE selected_locations END,
           updated_at = now()
         WHERE id = $1
       `,
@@ -120,6 +142,15 @@ export async function updatePreferences(
           input.display_name ?? null,
           input.campus_zone_id !== undefined,
           input.campus_zone_id ?? null,
+          input.campus_name !== undefined,
+          input.campus_name ?? null,
+          input.campus_persona ?? null,
+          input.department_or_batch !== undefined,
+          input.department_or_batch ?? null,
+          input.primary_college_id !== undefined,
+          input.primary_college_id ?? null,
+          input.selected_locations !== undefined,
+          JSON.stringify(input.selected_locations ?? []),
         ]
       );
     }
