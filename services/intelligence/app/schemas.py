@@ -4,10 +4,10 @@ from pathlib import Path
 
 def _ensure_contracts_path() -> None:
     app_dir = Path(__file__).resolve().parent
-    candidates = [
-        app_dir.parents[2] / "packages" / "contracts" / "python",
-        app_dir.parent / "contracts_py",
-    ]
+    candidates = [app_dir.parent / "contracts_py"]
+    for ancestor in app_dir.parents:
+        candidates.append(ancestor / "packages" / "contracts" / "python")
+
     for candidate in candidates:
         if (candidate / "bell2bite_contracts").is_dir():
             text = str(candidate)
