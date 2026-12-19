@@ -14,7 +14,7 @@ const WorkerConfigSchema = z.object({
   PG_POOL_MIN: z.coerce.number().int().min(0).max(20).default(1),
   PG_POOL_MAX: z.coerce.number().int().min(1).max(50).default(10),
   PG_IDLE_TIMEOUT_MS: z.coerce.number().int().min(1000).default(30000),
-  PG_CONNECTION_TIMEOUT_MS: z.coerce.number().int().min(500).default(5000),
+  PG_CONNECTION_TIMEOUT_MS: z.coerce.number().int().min(500).default(10000),
   PG_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(500).default(10000),
   GCP_PROJECT_ID: z.string().optional().default(''),
   PUBSUB_TOPIC: z.string().min(1).default('bell2bite-domain-events'),

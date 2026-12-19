@@ -359,8 +359,13 @@ jobs:
           fi
 
           PROJECT_NUMBER=$(gcloud projects describe "$GCP_PROJECT_ID" --format='value(projectNumber)' 2>/dev/null || true)
+          echo "Resolved PROJECT_NUMBER=${PROJECT_NUMBER:-empty}"
           if [ -n "$PROJECT_NUMBER" ]; then
             PUBSUB_SA="service-${PROJECT_NUMBER}@gcp-sa-pubsub.iam.gserviceaccount.com"
+            COMPUTE_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+            gcloud pubsub topics add-iam-policy-binding bell2bite-domain-events \
+              --member="serviceAccount:${COMPUTE_SA}" \
+              --role="roles/pubsub.publisher" || echo "::warning::Could not bind roles/pubsub.publisher to ${COMPUTE_SA}"
             gcloud pubsub topics add-iam-policy-binding bell2bite-domain-events-dlq \
               --member="serviceAccount:${PUBSUB_SA}" \
               --role="roles/pubsub.publisher" >/dev/null || true
@@ -407,6 +412,8 @@ jobs:
           done
 
       - name: Verify live Cloud Run /health & /ready and write summary
+        env:
+          WORKER_AUTH_TOKEN: ${{ secrets.WORKER_AUTH_TOKEN }}
         run: |
           set -euo pipefail
           curl -fsS "${INTELLIGENCE_URL}/health"
@@ -419,6 +426,15 @@ jobs:
           echo ""
           curl -fsS "${WEB_URL}/api/config"
           echo ""
+          OUTBOX_STATUS=$(curl -sS -o /tmp/outbox-res.json -w "%{http_code}" -X POST "${WORKERS_URL}/jobs/publish-outbox" \
+            -H "Authorization: Bearer ${WORKER_AUTH_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d '{}')
+          cat /tmp/outbox-res.json
+          echo ""
+          if [ "$OUTBOX_STATUS" -ge 400 ]; then
+            echo "::warning::Outbox publish returned HTTP $OUTBOX_STATUS (check IAM / Pub/Sub permissions above)."
+          fi
           {
             echo "### Bell2Bite GCP Always-Free Deployment Complete"
             echo ""
