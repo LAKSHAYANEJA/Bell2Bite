@@ -46,8 +46,8 @@ const COUNT_BAND_WIDTH: Record<CountBand, `${number}%`> = {
 };
 
 const PERIOD_OPTIONS = [
-  { label: 'All Periods', value: undefined },
-  { label: '2026-W51 (Demo)', value: '2026-W51' },
+  { label: 'All Weeks', value: undefined },
+  { label: 'This Week', value: '2026-W51' },
 ];
 
 export default function PulseCraveGraphScreen() {
@@ -89,7 +89,7 @@ export default function PulseCraveGraphScreen() {
       <View style={styles.header}>
         <Text style={styles.title}>Campus Pulse</Text>
         <Text style={styles.subtitle}>
-          CRAVEGRAPH · Privacy-safe campus dining trends
+          What students around campus are craving right now
         </Text>
       </View>
 
@@ -98,11 +98,11 @@ export default function PulseCraveGraphScreen() {
       <Card style={styles.consentCard}>
         <View style={styles.consentTop}>
           <View style={styles.consentTextWrap}>
-            <Text style={styles.cardTitle}>Your Analytics Consent</Text>
+            <Text style={styles.cardTitle}>Share Anonymous Food Trends</Text>
             <Text style={styles.consentDesc}>
               {analyticsGranted
-                ? 'Granted: coarse meal-zone interactions contribute only to cohorts >= 10.'
-                : 'Off: zero events are stored. All Bell2Bite & AfterClass features still work.'}
+                ? 'On: your zone cravings are grouped safely with peers — never shown individually.'
+                : 'Off: zero activity shared. All break meals & AfterClass tables still work.'}
             </Text>
           </View>
           <Switch
@@ -120,28 +120,16 @@ export default function PulseCraveGraphScreen() {
       {insightsQuery.data ? (
         <Card muted style={styles.suppressionCard}>
           <View style={styles.suppressionTop}>
-            <Ionicons name="shield-half-outline" size={18} color={colors.brandSecondary} />
-            <Text style={styles.cardTitle}>Cohort Privacy Guardrail</Text>
-          </View>
-          <View style={styles.statsRow}>
-            <StatusPill
-              label={`Min threshold: ${insightsQuery.data.suppression_summary.min_cohort_threshold} actors`}
-              tone="info"
-              compact
-            />
-            <StatusPill
-              label={`${insightsQuery.data.suppression_summary.suppressed_buckets_count} suppressed buckets`}
-              tone="neutral"
-              compact
-            />
+            <Ionicons name="shield-checkmark-outline" size={18} color={colors.brandSecondary} />
+            <Text style={styles.cardTitle}>Privacy Promise</Text>
           </View>
           <Text style={styles.suppressionNote}>
-            {insightsQuery.data.suppression_summary.note}
+            Small groups are automatically hidden so individual cravings and schedules stay private.
           </Text>
         </Card>
       ) : null}
 
-      <SectionHeader title="Trend Filters" subtitle="Coarse time, zone, and budget bands" />
+      <SectionHeader title="Explore Trends" subtitle="Filter by campus area, meal rush & price" />
 
       <View style={styles.filters}>
         <ScrollView
@@ -208,7 +196,7 @@ export default function PulseCraveGraphScreen() {
         </ScrollView>
 
         <View style={styles.toggleRow}>
-          <Text style={styles.toggleLabel}>Include labelled synthetic demo insights</Text>
+          <Text style={styles.toggleLabel}>Show Campus Baseline Trends</Text>
           <Switch
             value={includeSynthetic}
             onValueChange={setIncludeSynthetic}
@@ -253,9 +241,9 @@ export default function PulseCraveGraphScreen() {
 
                 <View style={styles.barGroup}>
                   <View style={styles.barHeader}>
-                    <Text style={styles.barLabel}>Demand band: {item.count_band}</Text>
+                    <Text style={styles.barLabel}>Demand: {item.count_band}</Text>
                     <Text style={styles.barLabel}>
-                      Cohort size: {item.cohort_size_band}
+                      Students: {item.cohort_size_band}
                     </Text>
                   </View>
                   <View style={styles.barTrack}>
@@ -278,11 +266,11 @@ export default function PulseCraveGraphScreen() {
       ) : (
         <EmptyState
           icon="analytics-outline"
-          title="No cohorts above privacy threshold"
+          title="Quiet hours on campus"
           description={
             includeSynthetic
-              ? 'No insight buckets matched your active filters.'
-              : 'Live consented cohorts under 10 actors are suppressed. Toggle synthetic demo data or widen filters.'
+              ? 'No trending spots matched your active filters.'
+              : 'Not enough student activity for this filter yet. Turn on Baseline Trends or widen your filters.'
           }
           actionLabel="Reset Filters"
           onAction={() => {

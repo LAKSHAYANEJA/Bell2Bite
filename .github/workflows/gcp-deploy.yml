@@ -205,8 +205,14 @@ jobs:
           FOOD_PROVIDER_ADAPTER_URL: ${{ vars.FOOD_PROVIDER_ADAPTER_URL }}
           SWIGGY_MCP_URL: ${{ vars.SWIGGY_MCP_URL }}
           SWIGGY_MCP_TOKEN: ${{ secrets.SWIGGY_MCP_TOKEN }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
+          SMTP_FROM_NAME: ${{ secrets.SMTP_FROM_NAME }}
         run: |
           set -euo pipefail
+          gcloud config set project "$GCP_PROJECT_ID"
           gcloud run deploy bell2bite-intelligence \
             --image="$INTELLIGENCE_IMAGE" \
             --region="$REGION" \
@@ -230,12 +236,16 @@ jobs:
                 .join("\n") + "\n";
             const targetEnv = process.env.TARGET_ENV;
             const redisUrl = (process.env.REDIS_URL || "").trim();
-            const isProd = targetEnv === "production";
+            const smtpUser = (process.env.SMTP_USER || "").trim();
+            const smtpPass = (process.env.SMTP_APP_PASSWORD || "").trim();
+            const smtpHost = (process.env.SMTP_HOST || "").trim() || (smtpUser ? "smtp.gmail.com" : "");
+            const smtpPort = (process.env.SMTP_PORT || "").trim() || "465";
+            const smtpFromName = (process.env.SMTP_FROM_NAME || "").trim() || "Bell2Bite";
             const coreEnv = {
               NODE_ENV: "production",
               LOG_LEVEL: "info",
-              AUTH_MODE: isProd ? "jwt" : "demo_enabled",
-              ALLOW_DEMO_AUTH: isProd ? "false" : "true",
+              AUTH_MODE: "jwt",
+              ALLOW_DEMO_AUTH: "false",
               REDIS_ENABLED: redisUrl ? "true" : "false",
               REDIS_URL: redisUrl || "disabled",
               REDIS_KEY_PREFIX: `b2b:${targetEnv}:`,
@@ -248,6 +258,13 @@ jobs:
               FOOD_PROVIDER_ADAPTER_URL: (process.env.FOOD_PROVIDER_ADAPTER_URL || "").trim(),
               SWIGGY_MCP_URL: (process.env.SWIGGY_MCP_URL || "").trim(),
               SWIGGY_MCP_TOKEN: (process.env.SWIGGY_MCP_TOKEN || "").trim(),
+              SMTP_HOST: smtpHost,
+              SMTP_PORT: smtpPort,
+              SMTP_USER: smtpUser,
+              SMTP_APP_PASSWORD: smtpPass,
+              SMTP_FROM_NAME: smtpFromName,
+              OTP_TTL_MINUTES: "15",
+              ALLOW_OTP_PREVIEW_FALLBACK: smtpUser && smtpPass ? "false" : "true",
             };
             const workersEnv = {
               NODE_ENV: "production",
@@ -294,18 +311,17 @@ jobs:
 
           docker build \
             --build-arg NEXT_PUBLIC_CORE_API_URL="$CORE_URL" \
-            --build-arg NEXT_PUBLIC_ALLOW_DEMO_AUTH="$([ "$TARGET_ENV" = "production" ] && echo "false" || echo "true")" \
+            --build-arg NEXT_PUBLIC_ALLOW_DEMO_AUTH="false" \
             -f apps/web/Dockerfile -t "$WEB_IMAGE" .
           docker push "$WEB_IMAGE"
 
           node -e '
             const fs = require("fs");
-            const isProd = process.env.TARGET_ENV === "production";
             const webEnv = {
               NODE_ENV: "production",
               CORE_API_URL: process.env.CORE_URL,
               NEXT_PUBLIC_CORE_API_URL: process.env.CORE_URL,
-              NEXT_PUBLIC_ALLOW_DEMO_AUTH: isProd ? "false" : "true",
+              NEXT_PUBLIC_ALLOW_DEMO_AUTH: "false",
             };
             fs.writeFileSync(
               "/tmp/web-env.yaml",

@@ -4,12 +4,18 @@
  */
 
 export const colors = {
-  // Brand & Surfaces
-  brandPrimary: '#D95D24', // Terracotta Saffron
-  brandPrimaryPressed: '#B84A18',
-  brandPrimarySoft: '#FDEEE6',
-  brandSecondary: '#16324F', // Campus Midnight Navy
-  brandSecondarySoft: '#E8EEF5',
+  // Brand & Surfaces (Vibrant Campus Electric + Translucent Glass)
+  brandPrimary: '#FF5A1F', // Electric Tangerine
+  brandPrimaryPressed: '#D9440D',
+  brandPrimarySoft: '#FFF0E8',
+  brandSecondary: '#160B3B', // Deep Midnight Plum-Indigo
+  brandSecondarySoft: '#EDE9FE',
+  brandAccentLime: '#B6F542', // Electric Pistachio Lime
+  brandAccentMango: '#FFB800', // Warm Golden Amber
+  brandAccentBerry: '#FF3D7F', // Vivid Coral Berry
+  glassDark: 'rgba(255, 255, 255, 0.14)',
+  glassLight: 'rgba(255, 255, 255, 0.84)',
+  glassBorder: 'rgba(255, 255, 255, 0.24)',
 
   // Backgrounds & Canvas
   canvas: '#FAF7F2', // Warm Cream

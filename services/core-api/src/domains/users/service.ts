@@ -12,6 +12,12 @@ import { notFoundError } from '../../errors.js';
 interface MeRow {
   id: string;
   display_name: string;
+  email: string | null;
+  email_verified: boolean;
+  onboarding_completed: boolean;
+  campus_name: string | null;
+  department_or_batch: string | null;
+  phone: string | null;
   campus_zone_id: string | null;
   role: MeResponse['user']['role'];
   status: MeResponse['user']['status'];
@@ -35,6 +41,12 @@ function mapMeRow(row: MeRow): MeResponse {
     user: {
       id: row.id,
       display_name: row.display_name,
+      email: row.email ?? null,
+      email_verified: row.email_verified,
+      onboarding_completed: row.onboarding_completed,
+      campus_name: row.campus_name ?? null,
+      department_or_batch: row.department_or_batch ?? null,
+      phone: row.phone ?? null,
       campus_zone_id: row.campus_zone_id as MeResponse['user']['campus_zone_id'],
       role: row.role,
       status: row.status,
@@ -65,7 +77,9 @@ export async function getMe(db: DbHandle, userId: string): Promise<MeResponse> {
   const res = await db.query<MeRow>(
     `
     SELECT
-      u.id, u.display_name, u.campus_zone_id, u.role, u.status, u.created_at,
+      u.id, u.display_name, u.email, u.email_verified, u.onboarding_completed,
+      u.campus_name, u.department_or_batch, u.phone,
+      u.campus_zone_id, u.role, u.status, u.created_at,
       p.cuisine_preferences, p.budget_band, p.max_budget_minor, p.currency,
       p.dietary_preferences, p.default_safety_buffer_minutes, p.default_min_window_minutes,
       p.analytics_consent, p.analytics_consent_updated_at,

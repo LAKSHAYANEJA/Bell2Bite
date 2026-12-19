@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { FadeInDown, FadeInRight } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import {
   BUDGET_BAND_PAISE_RANGES,
@@ -10,19 +10,17 @@ import {
   type CampusZone,
 } from '@bell2bite/contracts';
 import { Bell2BiteApiError } from '@bell2bite/api-client';
-import { colors, motion, radii, spacing, typography } from '@bell2bite/design-tokens';
+import { colors, radii, spacing, typography } from '@bell2bite/design-tokens';
 import {
   CUISINE_OPTIONS,
   describeClientCacheState,
   formatCampusZone,
   formatPaiseToInr,
   formatSlugLabel,
-  getMealWindowStatusLabel,
   getProviderFreshnessPresentation,
   getScoreBandPresentation,
   getTodayIsoDateInTimezone,
   REASON_CODE_LABELS,
-  SHORT_GAP_REASON_LABELS,
 } from '@bell2bite/domain';
 import {
   Button,
@@ -36,12 +34,12 @@ import {
   SectionHeader,
   StatusPill,
 } from '@bell2bite/mobile-ui';
-import { ALLOW_DEMO_AUTH } from '../../src/config/env';
 import { useAnalyticsCapture } from '../../src/hooks/useAnalyticsCapture';
 import {
   useDiscoveryQuery,
   useMealWindowsQuery,
   useMeQuery,
+  useMyOrdersQuery,
 } from '../../src/hooks/useBell2BiteQueries';
 import { useNetworkStatus } from '../../src/hooks/useNetworkStatus';
 import { useAppStore } from '../../src/store/app-store';
@@ -51,6 +49,13 @@ function shiftIsoDate(isoDate: string, deltaDays: number): string {
   const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + deltaDays));
   return dt.toISOString().slice(0, 10);
 }
+
+const ORDER_STATUS_TEXT: Record<string, string> = {
+  placed: 'Order Received by Kitchen',
+  preparing: 'Chef Preparing Now',
+  ready_for_pickup: 'Ready for Counter Pickup!',
+  picked_up: 'Picked Up',
+};
 
 export default function HomeBell2BiteScreen() {
   const router = useRouter();
@@ -65,9 +70,13 @@ export default function HomeBell2BiteScreen() {
   const [cuisineFilter, setCuisineFilter] = useState<string | undefined>(undefined);
   const [budgetFilter, setBudgetFilter] = useState<BudgetBand | undefined>(undefined);
   const [areaFilter, setAreaFilter] = useState<CampusZone | undefined>(undefined);
+  const [vegOnly, setVegOnly] = useState(false);
+  const [quickOnly, setQuickOnly] = useState(false);
+  const [searchText, setSearchText] = useState('');
 
   const meQuery = useMeQuery();
   const windowsQuery = useMealWindowsQuery(selectedDate);
+  const ordersQuery = useMyOrdersQuery();
   const discoveryParams = useMemo(
     () => ({
       date: selectedDate,
@@ -91,6 +100,35 @@ export default function HomeBell2BiteScreen() {
     return windowsData.windows[0];
   }, [windowsData, selectedWindowId]);
 
+  const filteredItems = useMemo(() => {
+    let items = discoveryQuery.data?.items ?? [];
+    if (vegOnly) {
+      items = items.filter((i) =>
+        i.dietary_tags.some((t) => ['veg', 'vegan', 'jain'].includes(t))
+      );
+    }
+    if (quickOnly) {
+      items = items.filter((i) => i.estimated_total_minutes <= 14);
+    }
+    if (searchText.trim()) {
+      const q = searchText.trim().toLowerCase();
+      items = items.filter(
+        (i) =>
+          i.name.toLowerCase().includes(q) ||
+          i.cuisines.some((c) => c.toLowerCase().includes(q))
+      );
+    }
+    return items;
+  }, [discoveryQuery.data, vegOnly, quickOnly, searchText]);
+
+  const activeOrder = useMemo(
+    () =>
+      (ordersQuery.data?.items ?? []).find(
+        (o) => o.status !== 'picked_up' && o.status !== 'cancelled'
+      ) ?? null,
+    [ordersQuery.data]
+  );
+
   const cacheBannerState = describeClientCacheState({
     isConnected,
     dataUpdatedAtMs: Math.max(
@@ -107,333 +145,229 @@ export default function HomeBell2BiteScreen() {
       meQuery.refetch(),
       windowsQuery.refetch(),
       discoveryQuery.refetch(),
+      ordersQuery.refetch(),
     ]);
   };
 
-  const emitFilterEvent = (nextCuisine?: string, nextBudget?: BudgetBand, nextArea?: CampusZone) => {
-    void captureEvent({
-      event_type: 'filter_applied',
-      coarse_area: nextArea ?? meQuery.data?.user.campus_zone_id ?? 'north_quad',
-      cuisine: nextCuisine ?? 'unspecified',
-      budget_band: nextBudget ?? null,
-    });
-  };
-
   const todayLocal = getTodayIsoDateInTimezone(windowsData?.timezone ?? 'Asia/Kolkata');
-
   const discoveryErr =
     discoveryQuery.error instanceof Bell2BiteApiError ? discoveryQuery.error : null;
-  const windowsErr =
-    windowsQuery.error instanceof Bell2BiteApiError ? windowsQuery.error : null;
-
-  const freshnessMeta = discoveryQuery.data
-    ? getProviderFreshnessPresentation(
-        discoveryQuery.data.freshness,
-        discoveryQuery.data.fallback_used
-      )
-    : null;
 
   return (
     <ScreenContainer refreshing={isRefreshing} onRefresh={handleRefresh}>
-      <View style={styles.topHeader}>
-        <View style={styles.topHeaderLeft}>
-          <Text style={styles.greeting}>
-            Hi {meQuery.data?.user.display_name ?? authUser?.display_name ?? 'there'}
-          </Text>
-          <Text style={styles.subtitle}>
-            Bell2Bite · Safe meal windows around your classes
-          </Text>
+      {/* Vibrant Canopy Header Inspired by Modern Food Discovery */}
+      <Animated.View entering={FadeInDown.duration(360)} style={styles.canopyCard}>
+        <View style={styles.topRow}>
+          <View style={{ flex: 1 }}>
+            <View style={styles.locRow}>
+              <Ionicons name="location" size={14} color="#B6F542" />
+              <Text style={styles.campusName} numberOfLines={1}>
+                {meQuery.data?.user.campus_name ||
+                  (meQuery.data?.user.campus_zone_id
+                    ? formatCampusZone(meQuery.data.user.campus_zone_id)
+                    : 'Your Campus')}
+              </Text>
+            </View>
+            <Text style={styles.greetingText}>
+              Hey {meQuery.data?.user.display_name ?? authUser?.display_name ?? 'there'}
+            </Text>
+          </View>
+          <View style={styles.breakBadge}>
+            <Ionicons name="time" size={14} color="#160B3B" />
+            <Text style={styles.breakBadgeText}>
+              {activeWindow ? `${activeWindow.available_minutes}m free` : 'Open Day'}
+            </Text>
+          </View>
         </View>
-        {meQuery.data?.user.campus_zone_id ? (
-          <StatusPill
-            label={formatCampusZone(meQuery.data.user.campus_zone_id)}
-            tone="neutral"
-            compact
-          />
-        ) : null}
-      </View>
+
+        {/* Search + Instant VEG Toggle */}
+        <View style={styles.searchRow}>
+          <View style={styles.searchBox}>
+            <Ionicons name="search" size={16} color="#FF5A1F" />
+            <TextInput
+              value={searchText}
+              onChangeText={setSearchText}
+              placeholder="Search dosa, bowls, shakes..."
+              placeholderTextColor="#94A3B8"
+              style={styles.searchInput}
+            />
+            {searchText.length > 0 ? (
+              <Pressable onPress={() => setSearchText('')}>
+                <Ionicons name="close-circle" size={16} color="#94A3B8" />
+              </Pressable>
+            ) : null}
+          </View>
+          <Pressable
+            onPress={() => setVegOnly((v) => !v)}
+            style={[styles.vegBtn, vegOnly && styles.vegBtnActive]}
+          >
+            <View style={[styles.vegDotBox, vegOnly && { borderColor: '#FFFFFF' }]}>
+              <View style={[styles.vegDot, vegOnly && { backgroundColor: '#FFFFFF' }]} />
+            </View>
+            <Text style={[styles.vegBtnText, vegOnly && { color: '#FFFFFF' }]}>VEG</Text>
+          </Pressable>
+        </View>
+
+        {/* Vibrant Interactive Widget Cards Strip */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.widgetStrip}
+        >
+          <Pressable
+            onPress={() => setQuickOnly((q) => !q)}
+            style={[styles.widgetTile, { backgroundColor: '#B6F542' }]}
+          >
+            <Text style={styles.widgetTag}>EXPRESS</Text>
+            <Text style={styles.widgetTitle}>Under 14m</Text>
+            <Text style={styles.widgetSub}>{quickOnly ? 'Active' : 'Beat the bell'}</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() =>
+              setBudgetFilter((b) => (b === 'under_100' ? undefined : 'under_100'))
+            }
+            style={[styles.widgetTile, { backgroundColor: '#FFB800' }]}
+          >
+            <Text style={styles.widgetTag}>POCKET SAVER</Text>
+            <Text style={styles.widgetTitle}>Under ₹100</Text>
+            <Text style={styles.widgetSub}>
+              {budgetFilter === 'under_100' ? 'Filtered' : 'Daily budget'}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => router.push('/(tabs)/afterclass')}
+            style={[styles.widgetTile, { backgroundColor: '#FF3D7F' }]}
+          >
+            <Text style={[styles.widgetTag, { color: '#FFFFFF' }]}>AFTERCLASS</Text>
+            <Text style={[styles.widgetTitle, { color: '#FFFFFF' }]}>Live Map</Text>
+            <Text style={[styles.widgetSub, { color: '#FFE4E6' }]}>Join peer tables</Text>
+          </Pressable>
+        </ScrollView>
+      </Animated.View>
 
       <DataHonestyBanner state={cacheBannerState} />
 
-      <Card style={styles.dateBarCard}>
+      {activeOrder ? (
+        <Animated.View entering={FadeInDown.duration(300)} style={styles.orderBanner}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.orderCode}>LIVE ORDER · {activeOrder.pickup_code}</Text>
+            <Text style={styles.orderTitle}>
+              {activeOrder.venue_name} — {ORDER_STATUS_TEXT[activeOrder.status] ?? activeOrder.status}
+            </Text>
+            <Text style={styles.orderSub}>
+              ₹{activeOrder.total_inr} · Break {activeOrder.pickup_window_label}
+            </Text>
+          </View>
+          <Ionicons name="fast-food" size={24} color="#B6F542" />
+        </Animated.View>
+      ) : null}
+
+      {/* Compact Day & Window Bar */}
+      <Card style={styles.dateCard}>
         <View style={styles.dateRow}>
           <Pressable
             onPress={() => setSelectedDate(shiftIsoDate(selectedDate, -1))}
-            style={styles.stepBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Previous day"
+            style={styles.dateNavBtn}
           >
-            <Ionicons name="chevron-back" size={18} color={colors.inkPrimary} />
+            <Ionicons name="chevron-back" size={16} color={colors.inkPrimary} />
           </Pressable>
-          <View style={styles.dateCenter}>
-            <Text style={styles.dateValue}>{selectedDate}</Text>
-            <Text style={styles.dateMeta}>
-              {windowsData
-                ? `${windowsData.weekday.toUpperCase()} · ${windowsData.timezone}`
-                : 'Selected schedule date'}
+          <Pressable onPress={() => setSelectedDate(todayLocal)} style={{ alignItems: 'center' }}>
+            <Text style={styles.dateLabel}>{selectedDate}</Text>
+            <Text style={styles.dateHint}>
+              {activeWindow
+                ? `${activeWindow.start}–${activeWindow.end} (${activeWindow.available_minutes}m usable)`
+                : 'Tap Today or edit schedule'}
             </Text>
-          </View>
+          </Pressable>
           <Pressable
             onPress={() => setSelectedDate(shiftIsoDate(selectedDate, 1))}
-            style={styles.stepBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Next day"
+            style={styles.dateNavBtn}
           >
-            <Ionicons name="chevron-forward" size={18} color={colors.inkPrimary} />
+            <Ionicons name="chevron-forward" size={16} color={colors.inkPrimary} />
           </Pressable>
         </View>
-        <View style={styles.dateQuickRow}>
-          <Chip
-            label="Today"
-            selected={selectedDate === todayLocal}
-            onPress={() => setSelectedDate(todayLocal)}
-          />
-          {ALLOW_DEMO_AUTH ? (
-            <Chip
-              label="Demo Tue (2026-12-15)"
-              selected={selectedDate === '2026-12-15'}
-              onPress={() => setSelectedDate('2026-12-15')}
-            />
-          ) : null}
-        </View>
+
+        {windowsData && windowsData.windows.length > 1 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterRow}
+          >
+            {windowsData.windows.map((w) => (
+              <Chip
+                key={w.id}
+                label={`${w.start}–${w.end}`}
+                selected={w.id === activeWindow?.id}
+                onPress={() => setSelectedWindowId(w.id)}
+              />
+            ))}
+          </ScrollView>
+        ) : null}
       </Card>
 
-      {windowsQuery.isLoading && !windowsData ? (
-        <LoadingSkeletonCard lines={4} />
-      ) : windowsQuery.isError && !windowsData ? (
-        <ErrorBanner
-          title="Could not calculate meal windows"
-          message={windowsErr?.message ?? 'Check connection and retry.'}
-          requestId={windowsErr?.requestId}
-          onRetry={() => void windowsQuery.refetch()}
-        />
-      ) : windowsData && activeWindow ? (
-        <Animated.View entering={FadeInDown.duration(motion.normalMs)}>
-          <Card style={styles.heroCard}>
-            <View style={styles.heroTop}>
-              <StatusPill
-                label={getMealWindowStatusLabel(windowsData.status)}
-                tone="success"
-                compact
-              />
-              <Text style={styles.versionTag}>
-                v{windowsData.timetable_version}
-                {windowsData.cache_hit ? ' · cached' : ''}
-              </Text>
-            </View>
-
-            <View style={styles.heroMain}>
-              <Text style={styles.heroMinutes}>
-                {activeWindow.available_minutes} min
-              </Text>
-              <Text style={styles.heroSub}>
-                usable break · {activeWindow.start} – {activeWindow.end}
-              </Text>
-            </View>
-
-            <View style={styles.heroInfoGrid}>
-              <View style={styles.heroInfoRow}>
-                <Ionicons name="school-outline" size={16} color={colors.brandSecondary} />
-                <Text style={styles.heroInfoText}>
-                  {activeWindow.next_class_at
-                    ? `Next class at ${activeWindow.next_class_at}${
-                        activeWindow.next_class_label
-                          ? ` (${activeWindow.next_class_label})`
-                          : ''
-                      }`
-                    : 'No remaining classes after this window'}
-                </Text>
-              </View>
-              <View style={styles.heroInfoRow}>
-                <Ionicons
-                  name="shield-checkmark-outline"
-                  size={16}
-                  color={colors.success}
-                />
-                <Text style={styles.heroInfoText}>
-                  {activeWindow.safety_buffer_minutes > 0
-                    ? `${activeWindow.safety_buffer_minutes} min arrival buffer protected before class`
-                    : 'Evening open window (no next-class buffer needed)'}
-                </Text>
-              </View>
-            </View>
-
-            {windowsData.windows.length > 1 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.windowPills}
-              >
-                {windowsData.windows.map((w) => (
-                  <Chip
-                    key={w.id}
-                    label={`${w.start}–${w.end} (${w.available_minutes}m)`}
-                    selected={w.id === activeWindow.id}
-                    onPress={() => setSelectedWindowId(w.id)}
-                  />
-                ))}
-              </ScrollView>
-            ) : null}
-
-            {windowsData.short_gaps.length > 0 ? (
-              <View style={styles.shortGapsBox}>
-                <Text style={styles.shortGapsTitle}>
-                  Excluded short breaks ({windowsData.short_gaps.length})
-                </Text>
-                {windowsData.short_gaps.slice(0, 2).map((g, i) => (
-                  <Text key={`${g.start}-${i}`} style={styles.shortGapItem}>
-                    • {g.start}–{g.end} ({g.raw_minutes}m):{' '}
-                    {SHORT_GAP_REASON_LABELS[g.reason]}
-                  </Text>
-                ))}
-              </View>
-            ) : null}
-          </Card>
-        </Animated.View>
-      ) : windowsData ? (
+      {windowsData && !activeWindow ? (
         <EmptyState
           icon="calendar-outline"
-          title={
-            windowsData.status === 'no_timetable'
-              ? 'Add your weekly timetable'
-              : 'Free day — no class gaps to constrain meals'
-          }
-          description={
-            windowsData.status === 'no_timetable'
-              ? 'Save your class slots once and Bell2Bite will compute safe meal windows with arrival buffers.'
-              : 'No active classes were found on this day. Switch dates or edit your weekly timetable.'
-          }
+          title={windowsData.status === 'no_timetable' ? 'Add your class schedule' : 'Free day today'}
+          description="Save your class times once and Bell2Bite automatically lines up kitchens ready in every break."
           actionLabel="Open Schedule"
           onAction={() => router.push('/(tabs)/schedule')}
         />
       ) : null}
 
       <SectionHeader
-        title="Time-Aware Food Discovery"
-        subtitle={
-          activeWindow
-            ? `Ranked for your ${activeWindow.available_minutes}-min window`
-            : 'Select a day with an active meal window'
-        }
+        title="Ready For Your Break"
+        subtitle={`${filteredItems.length} kitchens matching your timing`}
         rightSlot={
-          cuisineFilter || budgetFilter || areaFilter ? (
+          cuisineFilter || budgetFilter || areaFilter || vegOnly || quickOnly ? (
             <Pressable
               onPress={() => {
                 setCuisineFilter(undefined);
                 setBudgetFilter(undefined);
                 setAreaFilter(undefined);
+                setVegOnly(false);
+                setQuickOnly(false);
               }}
-              accessibilityRole="button"
             >
-              <Text style={styles.clearLink}>Clear</Text>
+              <Text style={styles.clearLink}>Reset</Text>
             </Pressable>
           ) : null
         }
       />
 
-      <View style={styles.filtersGroup}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
-        >
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filterRow}
+      >
+        <Chip label="All Cravings" selected={!cuisineFilter} onPress={() => setCuisineFilter(undefined)} />
+        {CUISINE_OPTIONS.map((c) => (
           <Chip
-            label="All cuisines"
-            selected={!cuisineFilter}
-            onPress={() => {
-              setCuisineFilter(undefined);
-              emitFilterEvent(undefined, budgetFilter, areaFilter);
-            }}
+            key={c.slug}
+            label={c.label}
+            selected={cuisineFilter === c.slug}
+            onPress={() => setCuisineFilter(cuisineFilter === c.slug ? undefined : c.slug)}
           />
-          {CUISINE_OPTIONS.map((c) => (
-            <Chip
-              key={c.slug}
-              label={c.label}
-              selected={cuisineFilter === c.slug}
-              onPress={() => {
-                const next = cuisineFilter === c.slug ? undefined : c.slug;
-                setCuisineFilter(next);
-                emitFilterEvent(next, budgetFilter, areaFilter);
-              }}
-            />
-          ))}
-        </ScrollView>
+        ))}
+      </ScrollView>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
-        >
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filterRow}
+      >
+        <Chip label="All Budgets" selected={!budgetFilter} onPress={() => setBudgetFilter(undefined)} />
+        {(Object.keys(BUDGET_BAND_PAISE_RANGES) as BudgetBand[]).map((b) => (
           <Chip
-            label="Any budget"
-            selected={!budgetFilter}
-            onPress={() => {
-              setBudgetFilter(undefined);
-              emitFilterEvent(cuisineFilter, undefined, areaFilter);
-            }}
+            key={b}
+            label={BUDGET_BAND_PAISE_RANGES[b].label}
+            selected={budgetFilter === b}
+            onPress={() => setBudgetFilter(budgetFilter === b ? undefined : b)}
           />
-          {(Object.keys(BUDGET_BAND_PAISE_RANGES) as BudgetBand[]).map((band) => (
-            <Chip
-              key={band}
-              label={BUDGET_BAND_PAISE_RANGES[band].label}
-              selected={budgetFilter === band}
-              onPress={() => {
-                const next = budgetFilter === band ? undefined : band;
-                setBudgetFilter(next);
-                emitFilterEvent(cuisineFilter, next, areaFilter);
-              }}
-            />
-          ))}
-        </ScrollView>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
-        >
-          <Chip
-            label="All zones"
-            selected={!areaFilter}
-            onPress={() => {
-              setAreaFilter(undefined);
-              emitFilterEvent(cuisineFilter, budgetFilter, undefined);
-            }}
-          />
-          {(Object.keys(CAMPUS_ZONE_METADATA) as CampusZone[]).map((zone) => (
-            <Chip
-              key={zone}
-              label={CAMPUS_ZONE_METADATA[zone].label}
-              selected={areaFilter === zone}
-              onPress={() => {
-                const next = areaFilter === zone ? undefined : zone;
-                setAreaFilter(next);
-                emitFilterEvent(cuisineFilter, budgetFilter, next);
-              }}
-            />
-          ))}
-        </ScrollView>
-      </View>
-
-      {freshnessMeta && discoveryQuery.data ? (
-        <Card muted style={styles.freshnessCard}>
-          <View style={styles.freshnessHeader}>
-            <StatusPill
-              label={freshnessMeta.label}
-              tone={freshnessMeta.tone}
-              compact
-            />
-            <Text style={styles.modelLabel}>
-              {discoveryQuery.data.model_version}
-            </Text>
-          </View>
-          <Text style={styles.freshnessDetail}>
-            {freshnessMeta.detail}
-            {cacheBannerState.isOfflineOrStale
-              ? ' Showing cached client snapshot; live availability/ETA not guaranteed.'
-              : ''}
-          </Text>
-        </Card>
-      ) : null}
+        ))}
+      </ScrollView>
 
       {discoveryQuery.isLoading && !discoveryQuery.data ? (
         <View style={styles.list}>
@@ -442,316 +376,210 @@ export default function HomeBell2BiteScreen() {
         </View>
       ) : discoveryQuery.isError && !discoveryQuery.data ? (
         <ErrorBanner
-          title="Could not load food recommendations"
-          message={discoveryErr?.message ?? 'Check connection and retry.'}
-          requestId={discoveryErr?.requestId}
+          title="Could not refresh menus"
+          message={discoveryErr?.message ?? 'Check connection and pull to retry.'}
           onRetry={() => void discoveryQuery.refetch()}
         />
-      ) : discoveryQuery.data && discoveryQuery.data.items.length > 0 ? (
+      ) : filteredItems.length > 0 ? (
         <View style={styles.list}>
-          {discoveryQuery.data.items.map((item) => {
+          {filteredItems.map((item, idx) => {
             const scoreMeta = getScoreBandPresentation(item.score_band);
-            const itemFresh = getProviderFreshnessPresentation(
+            const freshMeta = getProviderFreshnessPresentation(
               item.freshness,
-              discoveryQuery.data.fallback_used
+              discoveryQuery.data?.fallback_used
             );
             return (
-              <Pressable
-                key={item.candidate_id}
-                onPress={() => {
-                  void captureEvent({
-                    event_type: 'restaurant_clicked',
-                    coarse_area: item.area_id,
-                    cuisine: item.cuisines[0] ?? 'unspecified',
-                    budget_band: item.budget_band,
-                  });
-                  router.push({
-                    pathname: '/restaurant/[id]',
-                    params: {
-                      id: item.candidate_id,
-                      date: selectedDate,
-                      window_id: activeWindow?.id ?? '',
-                    },
-                  });
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={`Open ${item.name}`}
-              >
-                <Card style={styles.restCard}>
-                  <View style={styles.restTop}>
-                    <View style={styles.restTitleWrap}>
-                      <Text style={styles.restName}>{item.name}</Text>
-                      <Text style={styles.restMeta}>
-                        {item.cuisines.map(formatSlugLabel).join(' · ')} ·{' '}
-                        {formatCampusZone(item.area_id)}
-                      </Text>
-                    </View>
-                    <StatusPill
-                      label={scoreMeta.label}
-                      tone={scoreMeta.tone}
-                      compact
-                    />
-                  </View>
-
-                  <View style={styles.metricsRow}>
-                    <StatusPill
-                      label={
-                        item.fits_meal_window
-                          ? `Fits (${item.estimated_total_minutes} min total)`
-                          : `Tight (${item.estimated_total_minutes} min)`
-                      }
-                      tone={item.fits_meal_window ? 'success' : 'warning'}
-                      compact
-                    />
-                    <Text style={styles.priceText}>
-                      ~{formatPaiseToInr(item.estimated_price_minor)}
-                    </Text>
-                    <StatusPill
-                      label={
-                        cacheBannerState.isOfflineOrStale
-                          ? 'Cached ETA/price'
-                          : itemFresh.label
-                      }
-                      tone={
-                        cacheBannerState.isOfflineOrStale ? 'warning' : itemFresh.tone
-                      }
-                      compact
-                    />
-                  </View>
-
-                  <View style={styles.reasonWrap}>
-                    {item.reason_codes.map((rc) => (
-                      <View key={rc} style={styles.reasonTag}>
-                        <Text style={styles.reasonText}>
-                          {REASON_CODE_LABELS[rc]}
+              <Animated.View key={item.candidate_id} entering={FadeInRight.delay(Math.min(250, idx * 45))}>
+                <Pressable
+                  onPress={() => {
+                    void captureEvent({
+                      event_type: 'restaurant_clicked',
+                      coarse_area: item.area_id,
+                      cuisine: item.cuisines[0] ?? 'unspecified',
+                      budget_band: item.budget_band,
+                    });
+                    router.push({
+                      pathname: '/restaurant/[id]',
+                      params: {
+                        id: item.candidate_id,
+                        date: selectedDate,
+                        window_id: activeWindow?.id ?? '',
+                      },
+                    });
+                  }}
+                >
+                  <Card style={styles.restCard}>
+                    <View style={styles.restTop}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.restName}>{item.name}</Text>
+                        <Text style={styles.restMeta}>
+                          {item.cuisines.map(formatSlugLabel).join(' · ')} ·{' '}
+                          {formatCampusZone(item.area_id)}
                         </Text>
                       </View>
-                    ))}
-                  </View>
-                </Card>
-              </Pressable>
+                      <StatusPill label={scoreMeta.label} tone={scoreMeta.tone} compact />
+                    </View>
+
+                    <View style={styles.metricsRow}>
+                      <Text style={styles.priceText}>{formatPaiseToInr(item.estimated_price_minor)}</Text>
+                      <Text style={styles.etaText}>{item.estimated_total_minutes} min total</Text>
+                      <StatusPill label={freshMeta.label} tone={freshMeta.tone} compact />
+                    </View>
+
+                    <View style={styles.reasonWrap}>
+                      {item.reason_labels?.slice(0, 2).map((lbl) => (
+                        <StatusPill key={lbl} label={lbl} tone="neutral" compact />
+                      ))}
+                      {item.reason_codes.slice(0, 2).map((rc) => (
+                        <StatusPill
+                          key={rc}
+                          label={REASON_CODE_LABELS[rc] ?? rc}
+                          tone="brand"
+                          compact
+                        />
+                      ))}
+                    </View>
+                  </Card>
+                </Pressable>
+              </Animated.View>
             );
           })}
         </View>
       ) : (
         <EmptyState
-          icon="fast-food-outline"
-          title="No matching restaurants in this slice"
-          description={
-            activeWindow
-              ? 'Try clearing cuisine, budget, or campus zone filters.'
-              : 'Add a class schedule on the Schedule tab to unlock time-window matching.'
-          }
-          actionLabel={
-            cuisineFilter || budgetFilter || areaFilter
-              ? 'Reset Filters'
-              : 'Go to Schedule'
-          }
+          icon="restaurant-outline"
+          title="No kitchens matched these filters"
+          description="Try clearing Veg, price cap, or cuisine filters to explore more options."
+          actionLabel="Clear Filters"
           onAction={() => {
-            if (cuisineFilter || budgetFilter || areaFilter) {
-              setCuisineFilter(undefined);
-              setBudgetFilter(undefined);
-              setAreaFilter(undefined);
-            } else {
-              router.push('/(tabs)/schedule');
-            }
+            setCuisineFilter(undefined);
+            setBudgetFilter(undefined);
+            setAreaFilter(undefined);
+            setVegOnly(false);
+            setQuickOnly(false);
+            setSearchText('');
           }}
         />
       )}
-
-      {!activeWindow && discoveryQuery.data?.items.length === 0 ? (
-        <Button
-          label="Edit Weekly Timetable"
-          onPress={() => router.push('/(tabs)/schedule')}
-          variant="outline"
-        />
-      ) : null}
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  topHeader: {
+  canopyCard: {
+    backgroundColor: '#160B3B',
+    borderRadius: radii.xl,
+    padding: spacing.md,
+    gap: spacing.sm,
+    shadowColor: '#160B3B',
+    shadowOpacity: 0.28,
+    shadowRadius: 16,
+    elevation: 5,
+  },
+  topRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  locRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  campusName: { fontSize: 12, fontWeight: '800', color: '#B6F542' },
+  greetingText: { fontSize: 22, fontWeight: '900', color: '#FFFFFF', marginTop: 2 },
+  breakBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#B6F542',
+    borderRadius: radii.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  breakBadgeText: { fontSize: 12, fontWeight: '900', color: '#160B3B' },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  searchBox: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFFFFF',
+    borderRadius: radii.md,
+    paddingHorizontal: 12,
+    height: 44,
+  },
+  searchInput: { flex: 1, fontSize: 13.5, fontWeight: '600', color: '#160B3B' },
+  vegBtn: {
+    height: 44,
+    paddingHorizontal: 12,
+    borderRadius: radii.md,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 5,
+  },
+  vegBtnActive: { backgroundColor: '#1B8A5A' },
+  vegDotBox: {
+    width: 12,
+    height: 12,
+    borderWidth: 1.5,
+    borderColor: '#1B8A5A',
+    borderRadius: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vegDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#1B8A5A' },
+  vegBtnText: { fontSize: 11, fontWeight: '900', color: '#1B8A5A' },
+  widgetStrip: { gap: spacing.xs, paddingTop: 2 },
+  widgetTile: {
+    width: 132,
+    borderRadius: radii.lg,
+    padding: spacing.sm,
+    gap: 2,
+  },
+  widgetTag: { fontSize: 9.5, fontWeight: '900', color: '#160B3B', letterSpacing: 0.7 },
+  widgetTitle: { fontSize: 15, fontWeight: '900', color: '#160B3B' },
+  widgetSub: { fontSize: 11, fontWeight: '700', color: '#334155' },
+  orderBanner: {
+    backgroundColor: '#160B3B',
+    borderRadius: radii.lg,
+    padding: spacing.md,
+    flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
   },
-  topHeaderLeft: {
-    flex: 1,
-    gap: 2,
-  },
-  greeting: {
-    ...typography.h1,
-    color: colors.inkPrimary,
-  },
-  subtitle: {
-    ...typography.caption,
-    color: colors.inkSecondary,
-  },
-  dateBarCard: {
-    gap: spacing.sm,
-  },
+  orderCode: { fontSize: 10.5, fontWeight: '900', color: '#B6F542', letterSpacing: 0.8 },
+  orderTitle: { fontSize: 14, fontWeight: '900', color: '#FFFFFF', marginTop: 2 },
+  orderSub: { fontSize: 11.5, color: '#CBD5E1', marginTop: 2 },
+  dateCard: { gap: spacing.xs },
   dateRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  stepBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: radii.sm,
+  dateNavBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: radii.pill,
     backgroundColor: colors.surfaceSubtle,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  dateCenter: {
-    alignItems: 'center',
-  },
-  dateValue: {
-    ...typography.h3,
-    color: colors.inkPrimary,
-  },
-  dateMeta: {
-    ...typography.caption,
-    color: colors.inkMuted,
-  },
-  dateQuickRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-  },
-  heroCard: {
-    borderColor: colors.brandPrimary,
-    borderWidth: 1.5,
-    gap: spacing.sm,
-  },
-  heroTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  versionTag: {
-    ...typography.micro,
-    color: colors.inkMuted,
-  },
-  heroMain: {
-    gap: 2,
-  },
-  heroMinutes: {
-    ...typography.display,
-    color: colors.brandPrimary,
-  },
-  heroSub: {
-    ...typography.bodySemibold,
-    color: colors.inkPrimary,
-  },
-  heroInfoGrid: {
-    gap: 6,
-  },
-  heroInfoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  heroInfoText: {
-    ...typography.captionMedium,
-    color: colors.inkSecondary,
-    flex: 1,
-  },
-  windowPills: {
-    gap: spacing.xs,
-    paddingTop: spacing.xxs,
-  },
-  shortGapsBox: {
-    backgroundColor: colors.surfaceSubtle,
-    borderRadius: radii.sm,
-    padding: spacing.sm,
-    gap: 3,
-  },
-  shortGapsTitle: {
-    ...typography.label,
-    color: colors.inkPrimary,
-  },
-  shortGapItem: {
-    ...typography.caption,
-    color: colors.inkSecondary,
-  },
-  clearLink: {
-    ...typography.captionMedium,
-    color: colors.brandPrimary,
-  },
-  filtersGroup: {
-    gap: spacing.xs,
-  },
-  filterRow: {
-    gap: spacing.xs,
-    paddingRight: spacing.md,
-  },
-  freshnessCard: {
-    gap: 6,
-  },
-  freshnessHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  modelLabel: {
-    ...typography.micro,
-    color: colors.inkMuted,
-  },
-  freshnessDetail: {
-    ...typography.caption,
-    color: colors.inkSecondary,
-  },
-  list: {
-    gap: spacing.sm,
-  },
-  restCard: {
-    gap: spacing.sm,
-  },
-  restTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-  },
-  restTitleWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  restName: {
-    ...typography.h3,
-    color: colors.inkPrimary,
-  },
-  restMeta: {
-    ...typography.caption,
-    color: colors.inkSecondary,
-  },
+  dateLabel: { ...typography.bodySemibold, color: '#160B3B' },
+  dateHint: { ...typography.micro, color: colors.inkSecondary },
+  filterRow: { gap: spacing.xs, paddingRight: spacing.md },
+  clearLink: { fontSize: 12, fontWeight: '800', color: '#FF5A1F' },
+  list: { gap: spacing.sm },
+  restCard: { gap: spacing.xs },
+  restTop: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
+  restName: { ...typography.h3, color: '#160B3B' },
+  restMeta: { ...typography.caption, color: colors.inkSecondary },
   metricsRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: spacing.xs,
-  },
-  priceText: {
-    ...typography.bodySemibold,
-    color: colors.inkPrimary,
-  },
-  reasonWrap: {
-    flexDirection: 'row',
+    gap: spacing.sm,
     flexWrap: 'wrap',
-    gap: 6,
   },
-  reasonTag: {
-    backgroundColor: colors.surfaceSubtle,
-    borderRadius: radii.xs,
-    paddingHorizontal: spacing.xs,
-    paddingVertical: 3,
-  },
-  reasonText: {
-    ...typography.micro,
-    color: colors.inkSecondary,
-  },
+  priceText: { fontSize: 16, fontWeight: '900', color: '#FF5A1F' },
+  etaText: { ...typography.captionMedium, color: '#160B3B' },
+  reasonWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 });

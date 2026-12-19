@@ -250,3 +250,41 @@ export function useCreateReportMutation() {
     }) => apiClient.moderation.createReport(input),
   });
 }
+
+export function useVenuesQuery() {
+  return useQuery({
+    queryKey: ['campus-venues'],
+    queryFn: () => apiClient.discovery.getVenues(),
+  });
+}
+
+export function useMyOrdersQuery() {
+  const userId = useAppStore((s) => s.authUser?.id);
+  return useQuery({
+    queryKey: ['my-campus-orders', userId],
+    queryFn: () => apiClient.orders.listMine(),
+    enabled: Boolean(userId),
+  });
+}
+
+export function usePlaceOrderMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Parameters<typeof apiClient.orders.place>[0]) =>
+      apiClient.orders.place(input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['my-campus-orders'] });
+    },
+  });
+}
+
+export function useQuickRequestJoinMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (params: { tableId: string; note?: string | null }) =>
+      apiClient.openTables.requestJoin(params.tableId, params.note),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['open-tables'] });
+    },
+  });
+}

@@ -11,26 +11,27 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.brandPrimary,
+        tabBarActiveTintColor: '#FF5A1F',
         tabBarInactiveTintColor: colors.inkMuted,
         tabBarStyle: {
-          backgroundColor: colors.surface,
-          borderTopColor: colors.borderSubtle,
-          height: 62,
+          backgroundColor: 'rgba(255, 255, 255, 0.96)',
+          borderTopColor: 'rgba(22, 11, 59, 0.08)',
+          height: 64,
           paddingBottom: 8,
           paddingTop: 6,
         },
         tabBarLabelStyle: {
           ...typography.micro,
+          fontWeight: '700',
         },
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Bell2Bite',
+          title: 'Break Bites',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="restaurant-outline" size={size} color={iconColor(color)} />
+            <Ionicons name="restaurant" size={size} color={iconColor(color)} />
           ),
         }}
       />
@@ -39,7 +40,7 @@ export default function TabsLayout() {
         options={{
           title: 'Schedule',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="calendar-outline" size={size} color={iconColor(color)} />
+            <Ionicons name="calendar" size={size} color={iconColor(color)} />
           ),
         }}
       />
@@ -48,16 +49,16 @@ export default function TabsLayout() {
         options={{
           title: 'AfterClass',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="people-outline" size={size} color={iconColor(color)} />
+            <Ionicons name="map" size={size} color={iconColor(color)} />
           ),
         }}
       />
       <Tabs.Screen
         name="pulse"
         options={{
-          title: 'Pulse',
+          title: 'Campus Pulse',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="stats-chart-outline" size={size} color={iconColor(color)} />
+            <Ionicons name="pulse" size={size} color={iconColor(color)} />
           ),
         }}
       />
@@ -66,7 +67,7 @@ export default function TabsLayout() {
         options={{
           title: 'Profile',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person-circle-outline" size={size} color={iconColor(color)} />
+            <Ionicons name="person-circle" size={size} color={iconColor(color)} />
           ),
         }}
       />

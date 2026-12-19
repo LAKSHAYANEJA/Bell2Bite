@@ -1,0 +1,140 @@
+* {
+  box-sizing: border-box;
+}
+
+:root {
+  --plum: #160b3b;
+  --plum-soft: #26125c;
+  --orange: #ff5a1f;
+  --lime: #b6f542;
+  --mango: #ffb800;
+  --berry: #ff3d7f;
+  --canvas: #faf7f2;
+  --ink: #141a24;
+  --muted: #64748b;
+}
+
+body {
+  margin: 0;
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  background: var(--canvas);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.canopy {
+  background:
+    radial-gradient(circle at 86% 24%, rgba(255, 90, 31, 0.28) 0%, transparent 40%),
+    radial-gradient(circle at 12% 20%, rgba(182, 245, 66, 0.16) 0%, transparent 36%),
+    linear-gradient(170deg, #1b0e47 0%, #2c136b 50%, #160b3b 100%);
+}
+
+.glass-card {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: 28px;
+  box-shadow: 0 20px 50px -18px rgba(22, 11, 59, 0.22);
+}
+
+.card {
+  background: #ffffff;
+  border: 1px solid rgba(22, 11, 59, 0.08);
+  border-radius: 22px;
+  padding: 20px;
+  box-shadow: 0 10px 28px -16px rgba(22, 11, 59, 0.14);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: none;
+  border-radius: 999px;
+  padding: 11px 18px;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+  transition: transform 0.18s ease, opacity 0.18s ease;
+}
+
+.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #ff5a1f, #ff3d7f);
+  color: #ffffff;
+}
+
+.btn-dark {
+  background: var(--plum);
+  color: var(--lime);
+}
+
+.btn-outline {
+  background: #ffffff;
+  color: var(--ink);
+  border: 1px solid #e2e8f0;
+}
+
+.input {
+  width: 100%;
+  border-radius: 14px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  padding: 11px 14px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.input:focus {
+  outline: 2px solid var(--orange);
+  background: #ffffff;
+}
+
+.label {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+  margin-bottom: 6px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.skeleton {
+  background: linear-gradient(90deg, #ede9e0 25%, #f8f5ef 50%, #ede9e0 75%);
+  background-size: 1200px 100%;
+  animation: shimmer 1.4s infinite linear;
+  border-radius: 18px;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -600px 0;
+  }
+  100% {
+    background-position: 600px 0;
+  }
+}

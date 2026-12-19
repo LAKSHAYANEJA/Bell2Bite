@@ -71,14 +71,14 @@ export const TIME_BUCKET_LABELS: Record<TimeBucket, string> = {
 };
 
 export const REASON_CODE_LABELS: Record<ReasonCode, string> = {
-  fits_time_window: 'Fits meal window',
+  fits_time_window: 'Fits break window',
   within_budget: 'Within budget',
-  matches_cuisine: 'Matches cuisine',
-  matches_dietary: 'Matches dietary',
+  matches_cuisine: 'Matches craving',
+  matches_dietary: 'Matches diet',
   near_campus_zone: 'Near your campus zone',
-  fresh_provider_data: 'Live provider data',
-  cached_provider_data: 'Cached provider data',
-  demo_fallback_data: 'Demo fixture data',
+  fresh_provider_data: 'Live kitchen menu',
+  cached_provider_data: 'Recently updated menu',
+  demo_fallback_data: 'Featured campus pick',
 };
 
 export const SHORT_GAP_REASON_LABELS: Record<ShortGapReason, string> = {
@@ -117,6 +117,18 @@ export function formatBudgetBand(band: BudgetBand): string {
   return BUDGET_BAND_PAISE_RANGES[band].label;
 }
 
+export const CAMPUS_ZONE_COORDS: Record<
+  CampusZone,
+  { lat: number; lng: number; label: string; shortTag: string }
+> = {
+  central_canteen: { lat: 28.5450, lng: 77.1926, label: 'Central Canteen', shortTag: 'Canteen Hub' },
+  north_quad: { lat: 28.5473, lng: 77.1918, label: 'North Quad', shortTag: 'North Lawn' },
+  south_gate: { lat: 28.5426, lng: 77.1932, label: 'South Gate', shortTag: 'South Gate' },
+  engineering_block: { lat: 28.5462, lng: 77.1955, label: 'Engineering Block', shortTag: 'Engg Block' },
+  hostel_zone: { lat: 28.5435, lng: 77.1889, label: 'Hostel Zone', shortTag: 'Hostels' },
+  library_plaza: { lat: 28.5457, lng: 77.1904, label: 'Library Plaza', shortTag: 'Library' },
+};
+
 export function formatCampusZone(zone: CampusZone): string {
   return CAMPUS_ZONE_METADATA[zone].label;
 }
@@ -140,26 +152,26 @@ export function getProviderFreshnessPresentation(
   switch (freshness) {
     case 'provider_live':
       return {
-        label: fallbackUsed ? 'Live · Deterministic rank' : 'Live provider data',
-        detail: 'Fetched from live food provider boundary.',
+        label: fallbackUsed ? 'Live · Quick Match' : 'Live Kitchen',
+        detail: 'Prep times and prices updated directly by campus kitchens.',
         tone: fallbackUsed ? 'info' : 'success',
       };
     case 'provider_cached':
       return {
-        label: 'Cached provider data',
-        detail: 'Recently cached ETA/price; confirm before ordering.',
+        label: 'Recently Updated',
+        detail: 'Quickly refreshed wait times for your break.',
         tone: 'warning',
       };
     case 'demo_fixture':
       return {
-        label: 'Demo fixture data',
-        detail: 'Simulated restaurant catalog for MVP preview—not a live Swiggy order.',
+        label: 'Campus Featured',
+        detail: 'Popular campus meals tuned for your free class break.',
         tone: 'info',
       };
     case 'provider_unavailable':
       return {
-        label: 'Provider unavailable',
-        detail: 'Live food provider unreachable; showing safe fallback catalog.',
+        label: 'Offline Menu',
+        detail: 'Showing saved favorites while kitchens reconnect.',
         tone: 'danger',
       };
   }
@@ -170,12 +182,12 @@ export function getAggregateFreshnessPresentation(
   source: DataSourceType
 ): { label: string; tone: ToneVariant } {
   if (freshness === 'synthetic_fixture' || source === 'synthetic_demo') {
-    return { label: 'Synthetic demo aggregate', tone: 'info' };
+    return { label: 'Campus Trends', tone: 'info' };
   }
   if (freshness === 'stale_aggregate') {
-    return { label: 'Stale aggregate', tone: 'warning' };
+    return { label: 'Earlier Today', tone: 'warning' };
   }
-  return { label: 'Recent consented aggregate', tone: 'success' };
+  return { label: 'Live Campus Pulse', tone: 'success' };
 }
 
 export function getOpenTableStatusPresentation(status: OpenTableStatus): {
@@ -277,21 +289,21 @@ export function describeClientCacheState(params: {
   if (hasTimestamp && now - params.dataUpdatedAtMs > staleAfter) {
     return {
       isOfflineOrStale: true,
-      label: `Cached snapshot from ${formattedTime} · Pull to refresh for live updates`,
+      label: `Saved view from ${formattedTime} · Pull to refresh for live updates`,
       tone: 'info',
     };
   }
 
   return {
     isOfflineOrStale: false,
-    label: 'Synced with Core API',
+    label: 'Live campus updates connected',
     tone: 'success',
   };
 }
 
 /**
  * Pure visual hint helper: identifies overlapping active timetable slots on a weekday
- * so the UI can remind the user that the Core API merges overlaps automatically.
+ * so the UI can remind the user that overlapping classes merge automatically.
  */
 export function findOverlappingSlotIds(
   slots: ReadonlyArray<Pick<TimetableSlot, 'id' | 'weekday' | 'start_time' | 'end_time' | 'is_active'>>,
