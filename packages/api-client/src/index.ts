@@ -8,6 +8,7 @@ import {
   BlockEntrySchema,
   CampusOrderSchema,
   CampusSpotSchema,
+  ClientMetricIngestRequestSchema,
   CollegeSummarySchema,
   CompleteOnboardingRequestSchema,
   CraveGraphInsightsResponseSchema,
@@ -18,6 +19,7 @@ import {
   CreateOpenTableRequestSchema,
   CreateReportRequestSchema,
   DecideJoinRequestSchema,
+  DeleteAccountResponseSchema,
   DemoSessionRequestSchema,
   DemoSessionResponseSchema,
   DiscoveryRestaurantsResponseSchema,
@@ -41,6 +43,9 @@ import {
   ResendOtpRequestSchema,
   ResetPasswordWithOtpRequestSchema,
   ResolveCollegeRequestSchema,
+  StartSwiggyOAuthRequestSchema,
+  StartSwiggyOAuthResponseSchema,
+  SwiggyMcpConnectionStatusSchema,
   TimetableResponseSchema,
   UpdateCampusOrderStatusRequestSchema,
   UpdateConsentRequestSchema,
@@ -468,6 +473,12 @@ export function createBell2BiteClient(config: ApiClientConfig) {
           schema: MeResponseSchema,
         });
       },
+      deleteAccount: () =>
+        request({
+          method: 'DELETE',
+          path: '/v1/me',
+          schema: DeleteAccountResponseSchema,
+        }),
     },
 
     timetable: {
@@ -793,6 +804,43 @@ export function createBell2BiteClient(config: ApiClientConfig) {
           path: '/v1/notifications/read-all',
           schema: z.object({ ok: z.boolean() }),
         }),
+    },
+
+    swiggyMcp: {
+      getStatus: () =>
+        request({
+          method: 'GET',
+          path: '/v1/swiggy-mcp/status',
+          schema: SwiggyMcpConnectionStatusSchema,
+        }),
+      startOAuth: (input: z.infer<typeof StartSwiggyOAuthRequestSchema>) => {
+        const payload = StartSwiggyOAuthRequestSchema.parse(input);
+        return request({
+          method: 'POST',
+          path: '/v1/swiggy-mcp/oauth/start',
+          body: payload,
+          schema: StartSwiggyOAuthResponseSchema,
+        });
+      },
+      disconnect: () =>
+        request<{ ok: boolean }>({
+          method: 'DELETE',
+          path: '/v1/swiggy-mcp/connection',
+          schema: z.object({ ok: z.boolean() }),
+        }),
+    },
+
+    telemetry: {
+      reportClientMetric: (input: z.infer<typeof ClientMetricIngestRequestSchema>) => {
+        const payload = ClientMetricIngestRequestSchema.parse(input);
+        return request<{ accepted: boolean }>({
+          method: 'POST',
+          path: '/v1/telemetry/web-vitals',
+          auth: false,
+          body: payload,
+          schema: z.object({ accepted: z.boolean() }),
+        });
+      },
     },
   };
 }

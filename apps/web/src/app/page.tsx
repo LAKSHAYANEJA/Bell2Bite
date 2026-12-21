@@ -58,6 +58,7 @@ export default function Bell2BiteHomePage() {
     candidates,
     campusOrders,
     openTables,
+    swiggyStatus,
     addTimetableSlot,
     removeTimetableSlot,
     updateProfile,
@@ -258,13 +259,25 @@ export default function Bell2BiteHomePage() {
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => setShowLocationSwitcher((v) => !v)}
-            className="px-3.5 py-1.5 rounded-full bg-white border border-slate-200 hover:border-[#ff5a1f] text-xs font-black text-[#160b3b] cursor-pointer transition"
-          >
-            {showLocationSwitcher ? "Done" : "Change / Add Location"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/preferences#swiggy"
+              className={`px-3 py-1.5 rounded-full text-[11px] font-black transition border ${
+                swiggyStatus?.connected
+                  ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                  : "bg-orange-50 text-[#ff5a1f] border-orange-200 hover:bg-orange-100"
+              }`}
+            >
+              {swiggyStatus?.connected ? "Swiggy Connected" : "Connect Swiggy"}
+            </Link>
+            <button
+              type="button"
+              onClick={() => setShowLocationSwitcher((v) => !v)}
+              className="px-3.5 py-1.5 rounded-full bg-white border border-slate-200 hover:border-[#ff5a1f] text-xs font-black text-[#160b3b] cursor-pointer transition"
+            >
+              {showLocationSwitcher ? "Done" : "Change / Add Location"}
+            </button>
+          </div>
         </div>
 
         {showLocationSwitcher && (
@@ -733,6 +746,12 @@ export default function Bell2BiteHomePage() {
           </motion.div>
         </div>
       )}
+      <footer className="pt-2 pb-4 text-center text-[11px] text-slate-500">
+        <span>Bell2Bite Campus Dining · </span>
+        <Link href="/privacy" className="font-bold text-[#160b3b] hover:text-[#ff5a1f] underline">
+          Privacy Policy &amp; Account Deletion
+        </Link>
+      </footer>
     </div>
   );
 }

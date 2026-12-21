@@ -47,6 +47,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ios: {
       supportsTablet: true,
       bundleIdentifier: 'app.bell2bite.mobile',
+      buildNumber: '1',
       infoPlist: {
         ITSAppUsesNonExemptEncryption: false,
         NSLocationWhenInUseUsageDescription:
@@ -55,6 +56,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       package: 'app.bell2bite.mobile',
+      versionCode: 1,
       permissions: ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION'],
       adaptiveIcon: {
         foregroundImage: './assets/adaptive-icon.png',
@@ -91,6 +93,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     extra: {
       appEnv,
       coreApiUrl: apiUrl,
+      webUrl: process.env.EXPO_PUBLIC_WEB_URL ?? '',
       allowDemoAuth: process.env.EXPO_PUBLIC_ALLOW_DEMO_AUTH === 'true',
       ...(easProjectId ? { eas: { projectId: easProjectId } } : {}),
     },

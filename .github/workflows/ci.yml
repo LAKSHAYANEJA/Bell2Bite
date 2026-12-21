@@ -250,3 +250,34 @@ jobs:
           npm ci
           npm run typecheck
           npm run build
+
+      - name: Validate Grafana dashboard & install Playwright E2E
+        run: |
+          node -e 'JSON.parse(require("fs").readFileSync("monitoring/grafana/dashboards/bell2bite-overview.json", "utf8"))'
+          if [ ! -f apps/web/.next/standalone/server.js ] && [ -f apps/web/.next/standalone/apps/web/server.js ]; then
+            cp -r apps/web/.next/standalone/apps/web/. apps/web/.next/standalone/
+          fi
+          mkdir -p apps/web/.next/standalone/.next
+          cp -r apps/web/.next/static apps/web/.next/standalone/.next/static
+          cp -r apps/web/public apps/web/.next/standalone/public
+          npm --prefix tests/playwright ci
+          npx --prefix tests/playwright playwright install chromium
+
+      - name: Run Playwright E2E, UI Jargon & Web Performance Checks
+        env:
+          PORT: "3000"
+          HOSTNAME: "127.0.0.1"
+          NODE_ENV: "production"
+          NEXT_TELEMETRY_DISABLED: "1"
+          PLAYWRIGHT_WEB_URL: "http://127.0.0.1:3000"
+        run: |
+          node apps/web/.next/standalone/server.js > /tmp/next-pw.log 2>&1 &
+          NEXT_PID=$!
+          trap "kill $NEXT_PID || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:3000/login" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          npx --prefix tests/playwright playwright test

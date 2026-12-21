@@ -345,6 +345,21 @@ export class HttpSwiggyMcpAdapter implements NormalizedProviderAdapter {
   }
 }
 
+export {
+  buildSwiggyAuthorizeUrl,
+  discoverSwiggyOAuthMetadata,
+  exchangeSwiggyAuthCode,
+  generatePkcePair,
+  refreshSwiggyAccessToken,
+  registerSwiggyOAuthClient,
+  SwiggyMcpJsonRpcClient,
+  type McpToolDefinition,
+  type SwiggyMcpSearchResult,
+  type SwiggyOAuthServerMetadata,
+  type SwiggyOAuthTokenResponse,
+  type SwiggyRegisteredClient,
+} from './mcp-protocol.js';
+
 export function createSwiggyFoodProviderClient(options: {
   adapterUrl?: string;
   authToken?: string;

@@ -205,6 +205,10 @@ jobs:
           FOOD_PROVIDER_ADAPTER_URL: ${{ vars.FOOD_PROVIDER_ADAPTER_URL }}
           SWIGGY_MCP_URL: ${{ vars.SWIGGY_MCP_URL }}
           SWIGGY_MCP_TOKEN: ${{ secrets.SWIGGY_MCP_TOKEN }}
+          SWIGGY_MCP_DEFAULT_ENDPOINT: ${{ vars.SWIGGY_MCP_DEFAULT_ENDPOINT }}
+          SWIGGY_MCP_PUBLIC_BASE_URL: ${{ vars.SWIGGY_MCP_PUBLIC_BASE_URL }}
+          CORS_ALLOWED_ORIGINS: ${{ vars.CORS_ALLOWED_ORIGINS }}
+          OTEL_EXPORTER_OTLP_ENDPOINT: ${{ vars.OTEL_EXPORTER_OTLP_ENDPOINT }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_USER: ${{ secrets.SMTP_USER }}
@@ -262,6 +266,11 @@ jobs:
               FOOD_PROVIDER_ADAPTER_URL: (process.env.FOOD_PROVIDER_ADAPTER_URL || "").trim(),
               SWIGGY_MCP_URL: (process.env.SWIGGY_MCP_URL || "").trim(),
               SWIGGY_MCP_TOKEN: (process.env.SWIGGY_MCP_TOKEN || "").trim(),
+              SWIGGY_MCP_DEFAULT_ENDPOINT: (process.env.SWIGGY_MCP_DEFAULT_ENDPOINT || "").trim() || "https://mcp.swiggy.com/food",
+              SWIGGY_MCP_PUBLIC_BASE_URL: (process.env.SWIGGY_MCP_PUBLIC_BASE_URL || "").trim(),
+              CORS_ALLOWED_ORIGINS: (process.env.CORS_ALLOWED_ORIGINS || "").trim(),
+              OTEL_SERVICE_NAME: "bell2bite-core-api",
+              OTEL_EXPORTER_OTLP_ENDPOINT: (process.env.OTEL_EXPORTER_OTLP_ENDPOINT || "").trim(),
               SMTP_HOST: smtpHost,
               SMTP_PORT: smtpPort,
               SMTP_USER: smtpUser,
@@ -350,6 +359,11 @@ jobs:
             --env-vars-file=/tmp/web-env.yaml
 
           WEB_URL=$(gcloud run services describe bell2bite-web --region="$REGION" --format='value(status.url)')
+          ALLOWED_ORIGINS="${CORS_ALLOWED_ORIGINS:-$WEB_URL}"
+
+          gcloud run services update bell2bite-core-api \
+            --region="$REGION" \
+            --update-env-vars="^@^WEB_PUBLIC_BASE_URL=${WEB_URL}@SWIGGY_MCP_PUBLIC_BASE_URL=${CORE_URL}@CORS_ALLOWED_ORIGINS=${ALLOWED_ORIGINS}" || true
 
           rm -f /tmp/core-env.yaml /tmp/workers-env.yaml /tmp/web-env.yaml
 

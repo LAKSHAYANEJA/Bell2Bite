@@ -4,6 +4,7 @@ import { validateApiBaseUrl, type AppEnvironment } from '@bell2bite/domain';
 interface ExtraConfig {
   appEnv?: AppEnvironment;
   coreApiUrl?: string;
+  webUrl?: string;
   allowDemoAuth?: boolean;
 }
 
@@ -18,6 +19,9 @@ export const DEFAULT_CORE_API_URL: string =
   extra.coreApiUrl ||
   process.env.EXPO_PUBLIC_CORE_API_URL ||
   (APP_ENV === 'development' ? 'http://localhost:4010' : '');
+
+export const WEB_APP_URL: string =
+  (extra.webUrl || process.env.EXPO_PUBLIC_WEB_URL || '').replace(/\/+$/, '');
 
 export const ALLOW_DEMO_AUTH: boolean =
   extra.allowDemoAuth ??

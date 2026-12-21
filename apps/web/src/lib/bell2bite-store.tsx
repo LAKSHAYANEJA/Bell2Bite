@@ -16,6 +16,7 @@ import type {
   PlaceCandidate,
   RankedFoodCandidate,
   SelectedLocation,
+  SwiggyMcpConnectionStatus,
   TimetableSlot,
   UserProfile,
   VendorMenuItemPublic,
@@ -202,6 +203,11 @@ interface Bell2BiteContextValue {
   completeOnboarding: (payload: OnboardingPayload) => Promise<void>;
   signOut: () => void;
   refreshAll: () => Promise<void>;
+  swiggyStatus: SwiggyMcpConnectionStatus | null;
+  refreshSwiggyStatus: () => Promise<void>;
+  startSwiggyConnect: (returnTo?: string) => Promise<{ ok: boolean; message?: string }>;
+  disconnectSwiggy: () => Promise<void>;
+  deleteMyAccount: () => Promise<{ ok: boolean; message?: string }>;
 }
 
 const Bell2BiteContext = createContext<Bell2BiteContextValue | null>(null);
@@ -447,11 +453,12 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
   const [liveToastNotification, setLiveToastNotification] = useState<NotificationItem | null>(null);
   const [collegeSpots, setCollegeSpots] = useState<CampusSpot[]>([]);
+  const [swiggyStatus, setSwiggyStatus] = useState<SwiggyMcpConnectionStatus | null>(null);
 
   const loadFromServer = useCallback(async (baseUrl: string, bearer: string, dateStr: string, silent = false) => {
     if (!silent) setLoadingData(true);
     try {
-      const [meRes, ttRes, mwRes, discRes, cgRes, ordersRes, notifRes] = await Promise.all([
+      const [meRes, ttRes, mwRes, discRes, cgRes, ordersRes, notifRes, swiggyRes] = await Promise.all([
         coreApiFetch<CoreMeResponse>(baseUrl, "/v1/me", { token: bearer }),
         coreApiFetch<CoreTimetableResponse>(baseUrl, "/v1/timetable", { token: bearer }),
         coreApiFetch<CoreMealWindowsResponse>(baseUrl, `/v1/meal-windows?date=${encodeURIComponent(dateStr)}`, { token: bearer }),
@@ -459,7 +466,9 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
         coreApiFetch<CoreCraveGraphResponse>(baseUrl, "/v1/cravegraph/insights?period=2026-W51&include_synthetic=true", { token: bearer }),
         coreApiFetch<{ items: CampusOrderRecord[] }>(baseUrl, "/v1/orders/me", { token: bearer }).catch(() => ({ items: [] })),
         coreApiFetch<{ items: NotificationItem[]; unread_count: number }>(baseUrl, "/v1/notifications", { token: bearer }).catch(() => ({ items: [], unread_count: 0 })),
+        coreApiFetch<SwiggyMcpConnectionStatus>(baseUrl, "/v1/swiggy-mcp/status", { token: bearer }).catch(() => null),
       ]);
+      setSwiggyStatus(swiggyRes);
 
       const mappedProfile = mapServerUserToProfile(meRes);
       setProfile(mappedProfile);
@@ -766,6 +775,73 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
     if (!token) return;
     await loadFromServer(coreApiUrl, token, selectedDate);
   }, [coreApiUrl, loadFromServer, selectedDate, token]);
+
+  const refreshSwiggyStatus = useCallback(async () => {
+    if (!token) return;
+    const statusRes = await coreApiFetch<SwiggyMcpConnectionStatus>(
+      coreApiUrl,
+      "/v1/swiggy-mcp/status",
+      { token }
+    ).catch(() => null);
+    setSwiggyStatus(statusRes);
+  }, [coreApiUrl, token]);
+
+  const startSwiggyConnect = async (returnTo = "/preferences?swiggy=connected") => {
+    if (!token) return { ok: false, message: "Please sign in first." };
+    const fullReturn =
+      typeof window !== "undefined" && returnTo.startsWith("/")
+        ? `${window.location.origin}${returnTo}`
+        : returnTo;
+    try {
+      const res = await coreApiFetch<{ authorize_url: string }>(
+        coreApiUrl,
+        "/v1/swiggy-mcp/oauth/start",
+        {
+          method: "POST",
+          token,
+          body: { return_to: fullReturn, client_platform: "web" },
+        }
+      );
+      if (typeof window !== "undefined" && res.authorize_url) {
+        window.location.assign(res.authorize_url);
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : "Could not open Swiggy sign-in right now.",
+      };
+    }
+  };
+
+  const disconnectSwiggy = async () => {
+    if (!token) return;
+    await coreApiFetch(coreApiUrl, "/v1/swiggy-mcp/connection", {
+      method: "DELETE",
+      token,
+    }).catch(() => undefined);
+    setSwiggyStatus((prev) =>
+      prev ? { ...prev, connected: false, status: "disconnected" } : null
+    );
+    await loadFromServer(coreApiUrl, token, selectedDate, true);
+  };
+
+  const deleteMyAccount = async () => {
+    if (!token) return { ok: false, message: "Please sign in again." };
+    try {
+      await coreApiFetch(coreApiUrl, "/v1/me", {
+        method: "DELETE",
+        token,
+      });
+      signOut();
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : "Could not remove account right now.",
+      };
+    }
+  };
 
   const mealWindows = useMemo(() => {
     if (backendMealWindows) return backendMealWindows;
@@ -1387,6 +1463,11 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
           completeOnboarding,
           signOut,
           refreshAll,
+          swiggyStatus,
+          refreshSwiggyStatus,
+          startSwiggyConnect,
+          disconnectSwiggy,
+          deleteMyAccount,
         }}
       >
         {children}

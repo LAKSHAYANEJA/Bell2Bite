@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { AppState, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { AppState, Linking, StyleSheet, Text, View } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { colors, typography } from '@bell2bite/design-tokens';
 import { LoadingSkeletonCard } from '@bell2bite/mobile-ui';
+import { apiClient } from '../src/lib/api';
 import { queryClient } from '../src/lib/query-client';
 import { useAuthActions } from '../src/hooks/useAuthSession';
 import { useAppStore } from '../src/store/app-store';
@@ -17,12 +18,37 @@ function RootNavigator() {
   const sessionStatus = useAppStore((s) => s.sessionStatus);
   const authUser = useAppStore((s) => s.authUser);
   const { bootstrapSession } = useAuthActions();
+  const mountStartRef = useRef(Date.now());
+  const bootReportedRef = useRef(false);
 
   useEffect(() => {
     void bootstrapSession();
   }, [bootstrapSession]);
 
   useEffect(() => {
+    if (sessionStatus === 'loading' || bootReportedRef.current) return;
+    bootReportedRef.current = true;
+    const bootMs = Math.max(1, Math.min(120000, Date.now() - mountStartRef.current));
+    void apiClient.telemetry
+      .reportClientMetric({
+        surface: 'mobile',
+        metric: 'APP_BOOT',
+        value_ms: bootMs,
+        route: '/',
+      })
+      .catch(() => undefined);
+  }, [sessionStatus]);
+
+  useEffect(() => {
+    const handleDeepLink = (url: string | null) => {
+      if (!url) return;
+      if (url.includes('swiggy=connected')) {
+        void queryClient.invalidateQueries({ queryKey: ['swiggy-mcp-status'] });
+        void queryClient.invalidateQueries({ queryKey: ['discovery'] });
+      }
+    };
+    void Linking.getInitialURL().then(handleDeepLink).catch(() => undefined);
+    const linkSub = Linking.addEventListener('url', (evt) => handleDeepLink(evt.url));
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         void queryClient.invalidateQueries({ queryKey: ['notifications'] });
@@ -30,9 +56,13 @@ function RootNavigator() {
         void queryClient.invalidateQueries({ queryKey: ['discovery'] });
         void queryClient.invalidateQueries({ queryKey: ['open-tables'] });
         void queryClient.invalidateQueries({ queryKey: ['campus-venues'] });
+        void queryClient.invalidateQueries({ queryKey: ['swiggy-mcp-status'] });
       }
     });
-    return () => sub.remove();
+    return () => {
+      linkSub.remove();
+      sub.remove();
+    };
   }, []);
 
   useEffect(() => {

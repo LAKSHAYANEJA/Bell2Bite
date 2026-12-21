@@ -7,3 +7,4 @@ export * from './cravegraph.js';
 export * from './intelligence.js';
 export * from './vendor.js';
 export * from './campus.js';
+export * from './swiggy.js';

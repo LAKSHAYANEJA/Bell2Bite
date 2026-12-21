@@ -5,12 +5,17 @@ import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
-import { DemoSessionRequestSchema, type UserRole } from '@bell2bite/contracts';
+import {
+  ClientMetricIngestRequestSchema,
+  DemoSessionRequestSchema,
+  type UserRole,
+} from '@bell2bite/contracts';
 
 import { loadConfig, type AppConfig } from './config.js';
 import { createDb, type DbHandle } from './db.js';
 import { createCache, type CacheHandle } from './cache.js';
 import { createTelemetry, type TelemetryRegistry } from './telemetry.js';
+import { attachTraceHeaders, exportSpanAsync } from './otel.js';
 import { createAuthMiddleware, signJwt } from './auth.js';
 import { forbiddenError, handleFastifyError, notFoundError } from './errors.js';
 import { registerUserRoutes } from './domains/users/routes.js';
@@ -21,6 +26,8 @@ import { registerCraveGraphRoutes } from './domains/cravegraph/routes.js';
 import { registerVendorRoutes } from './domains/vendor/routes.js';
 import { registerPlacesRoutes } from './domains/places/routes.js';
 import { registerNotificationRoutes } from './domains/notifications/routes.js';
+import { liveSyncBus } from './domains/notifications/bus.js';
+import { registerSwiggyMcpRoutes } from './domains/swiggy-mcp/routes.js';
 import {
   createDownstreamClient,
   type BoundedDownstreamClient,
@@ -57,9 +64,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
         paths: [
           'req.headers.authorization',
           'req.headers.cookie',
+          'req.headers["x-forwarded-authorization"]',
           '*.password',
           '*.token',
           '*.access_token',
+          '*.refresh_token',
+          '*.access_token_enc',
+          '*.refresh_token_enc',
+          '*.code_verifier',
+          '*.otp',
+          '*.preview_otp',
+          '*.client_secret',
           '*.auth_subject',
         ],
         censor: '[REDACTED]',
@@ -75,13 +90,19 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
 
   app.setErrorHandler(handleFastifyError);
 
+  const allowedOrigins = config.CORS_ALLOWED_ORIGINS.split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   await app.register(cors, {
-    origin: true,
+    origin: allowedOrigins.length > 0 ? allowedOrigins : true,
     credentials: true,
   });
 
   await app.register(helmet, {
     contentSecurityPolicy: false,
+    referrerPolicy: { policy: 'no-referrer' },
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
   });
 
   await app.register(rateLimit, {
@@ -117,17 +138,18 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
     routePrefix: '/docs',
   });
 
-  // Expose x-request-id and measure internal API request duration
+  // Expose x-request-id, W3C traceparent (OpenTelemetry) and measure internal API latency
   app.addHook('onRequest', async (request, reply) => {
     (request as any).__startHr = process.hrtime.bigint();
+    attachTraceHeaders(request, reply);
     reply.header('x-request-id', String(request.id));
   });
 
   app.addHook('onResponse', async (request, reply) => {
     const startHr: bigint | undefined = (request as any).__startHr;
+    const route = request.routeOptions?.url || request.url.split('?')[0];
     if (startHr) {
       const ms = Number(process.hrtime.bigint() - startHr) / 1_000_000;
-      const route = request.routeOptions?.url || request.url.split('?')[0];
       telemetry.httpRequestDurationMs.observe(
         {
           method: request.method,
@@ -138,6 +160,38 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
       );
     }
 
+    if (reply.statusCode === 429) {
+      telemetry.rateLimitedTotal.inc({ route });
+    }
+
+    if (
+      route === '/v1/auth/login' ||
+      route === '/v1/auth/register' ||
+      route === '/v1/auth/verify-email' ||
+      route === '/v1/auth/reset-password'
+    ) {
+      telemetry.authEventsTotal.inc({
+        action: route.split('/').pop() || 'auth',
+        outcome: reply.statusCode < 400 ? 'success' : 'failure',
+      });
+    } else if (route === '/v1/me' && request.method === 'DELETE') {
+      telemetry.authEventsTotal.inc({
+        action: 'account_delete',
+        outcome: reply.statusCode < 400 ? 'success' : 'failure',
+      });
+    }
+
+    const span = (request as any).__traceSpan;
+    if (span) {
+      exportSpanAsync(config, {
+        span,
+        name: `${request.method} ${route}`,
+        method: request.method,
+        route,
+        statusCode: reply.statusCode,
+      });
+    }
+
     // Update DB pool gauges
     telemetry.dbPoolConnections.set({ state: 'total' }, db.pool.totalCount);
     telemetry.dbPoolConnections.set({ state: 'idle' }, db.pool.idleCount);
@@ -145,12 +199,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
   });
 
   // Operational endpoints (no secrets exposed)
-  app.get('/health', { schema: { tags: ['Operations'] } }, async () => ({
+  const healthPayload = () => ({
     status: 'ok',
     service: 'core-api',
     version: '1.0.0',
+    uptime_seconds: Math.round(process.uptime()),
     timestamp: new Date().toISOString(),
-  }));
+  });
+
+  app.get('/health', { schema: { tags: ['Operations'] } }, async () => healthPayload());
+  app.get('/healthz', { schema: { tags: ['Operations'] } }, async () => healthPayload());
 
   app.get('/ready', { schema: { tags: ['Operations'] } }, async (_request, reply) => {
     let pgOk = false;
@@ -184,6 +242,24 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
     reply.header('Content-Type', telemetry.registry.contentType);
     return telemetry.registry.metrics();
   });
+
+  app.post(
+    '/v1/telemetry/web-vitals',
+    {
+      schema: {
+        tags: ['Operations'],
+        summary: 'Ingest anonymized Web Vitals and Mobile boot latency metrics (strictly non-PII)',
+      },
+    },
+    async (request, reply) => {
+      const body = ClientMetricIngestRequestSchema.parse(request.body);
+      telemetry.clientWebVitalsMs.observe(
+        { surface: body.surface, metric: body.metric, route: body.route },
+        body.value_ms
+      );
+      return reply.status(202).send({ accepted: true });
+    }
+  );
 
   app.get('/openapi.json', { schema: { hide: true } }, async () => {
     return app.swagger();
@@ -242,9 +318,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<{
   registerTimetableRoutes(app, { config, db, cache, telemetry, authenticate });
   registerOpenTableRoutes(app, { config, db, cache, authenticate });
   registerCraveGraphRoutes(app, { config, db, cache, authenticate });
-  registerVendorRoutes(app, { config, db, cache, authenticate });
+  registerVendorRoutes(app, { config, db, cache, telemetry, authenticate });
   registerPlacesRoutes(app, { config, db, authenticate });
-  registerNotificationRoutes(app, { config, db, authenticate });
+  liveSyncBus.setNotificationMetricObserver((category) => {
+    telemetry.notificationsSentTotal.inc({ category });
+  });
+
+  registerNotificationRoutes(app, { config, db, telemetry, authenticate });
+  registerSwiggyMcpRoutes(app, { config, db, telemetry, authenticate });
   registerDiscoveryRoutes(app, {
     config,
     db,

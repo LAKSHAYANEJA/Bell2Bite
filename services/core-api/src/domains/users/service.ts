@@ -234,3 +234,45 @@ export async function updateConsent(
 
   return getMe(db, userId);
 }
+
+export async function deleteUserAccount(
+  db: DbHandle,
+  cache: CacheHandle,
+  userId: string
+): Promise<{ deleted: boolean; user_id: string; message: string }> {
+  await db.withTransaction(async (client) => {
+    await client.query(`DELETE FROM swiggy_mcp_oauth_states WHERE user_id = $1`, [userId]);
+    await client.query(`DELETE FROM swiggy_mcp_connections WHERE user_id = $1`, [userId]);
+    await client.query(`DELETE FROM email_otp_tokens WHERE user_id = $1`, [userId]);
+    await client.query(`DELETE FROM notifications WHERE recipient_user_id = $1`, [userId]);
+    await client.query(`DELETE FROM open_table_join_requests WHERE requester_id = $1`, [userId]);
+    await client.query(`DELETE FROM open_tables WHERE host_user_id = $1`, [userId]);
+    await client.query(`DELETE FROM timetable_slots WHERE user_id = $1`, [userId]);
+    await client.query(`DELETE FROM user_preferences WHERE user_id = $1`, [userId]);
+    await client.query(
+      `UPDATE users
+       SET
+         display_name = 'Deleted User',
+         email = NULL,
+         password_hash = NULL,
+         phone = NULL,
+         department_or_batch = NULL,
+         campus_name = NULL,
+         primary_college_id = NULL,
+         selected_locations = '[]'::jsonb,
+         status = 'deleted',
+         auth_subject = 'deleted:' || id::text
+       WHERE id = $1`,
+      [userId]
+    );
+  });
+
+  await cache.del(`auth:user:${userId}`);
+  await cache.delPrefix(`meal_windows:${userId}:`);
+
+  return {
+    deleted: true,
+    user_id: userId,
+    message: 'Your account and personal details have been permanently removed.',
+  };
+}

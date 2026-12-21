@@ -4,7 +4,9 @@ import http from 'node:http';
 import {
   createSwiggyFoodProviderClient,
   DemoSwiggyAdapter,
+  generatePkcePair,
   mapUpstreamError,
+  SwiggyMcpJsonRpcClient,
 } from '../dist/adapter.js';
 
 describe('@bell2bite/swiggy-mcp adapter boundary', () => {
@@ -79,6 +81,111 @@ describe('@bell2bite/swiggy-mcp adapter boundary', () => {
       assert.equal(degraded.freshness, 'provider_unavailable');
       assert.equal(degraded.error_code, 'rate_limited');
       assert.equal(mapUpstreamError(401), 'unauthorised');
+    } finally {
+      server.close();
+    }
+  });
+
+  it('speaks Streamable HTTP JSON-RPC 2.0 MCP (SSE & JSON) and generates S256 PKCE pairs cleanly', async () => {
+    const pkce = generatePkcePair();
+    assert.ok(pkce.codeVerifier.length >= 43);
+    assert.ok(pkce.codeChallenge.length >= 43);
+    assert.notEqual(pkce.codeVerifier, pkce.codeChallenge);
+    assert.ok(pkce.state.length >= 20);
+
+    const server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        const rpc = JSON.parse(body);
+        assert.equal(req.headers.authorization, 'Bearer oauth-live-token');
+        if (rpc.method === 'initialize') {
+          res.writeHead(200, {
+            'Content-Type': 'application/json',
+            'Mcp-Session-Id': 'sess_123',
+          });
+          return res.end(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: rpc.id,
+              result: { protocolVersion: '2025-03-26', serverInfo: { name: 'swiggy-food' } },
+            })
+          );
+        }
+        if (rpc.method === 'tools/list') {
+          assert.equal(req.headers['mcp-session-id'], 'sess_123');
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: rpc.id,
+              result: {
+                tools: [
+                  {
+                    name: 'search_restaurants',
+                    inputSchema: {
+                      type: 'object',
+                      properties: { query: { type: 'string' }, location: { type: 'string' } },
+                    },
+                  },
+                ],
+              },
+            })
+          );
+        }
+        if (rpc.method === 'tools/call') {
+          res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+          const payload = {
+            jsonrpc: '2.0',
+            id: rpc.id,
+            result: {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    restaurants: [
+                      {
+                        id: 'swg_901',
+                        name: 'MTR 1924 Express',
+                        cuisines: ['South Indian'],
+                        costForTwoINR: 240,
+                        delivery_time_minutes: 18,
+                        pureVeg: true,
+                      },
+                    ],
+                  }),
+                },
+              ],
+            },
+          };
+          return res.end(`event: message\ndata: ${JSON.stringify(payload)}\n\n`);
+        }
+        res.writeHead(400);
+        res.end();
+      });
+    });
+
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    const mcp = new SwiggyMcpJsonRpcClient({
+      endpointUrl: `http://127.0.0.1:${addr.port}/food`,
+      accessToken: 'oauth-live-token',
+      timeoutMs: 1200,
+    });
+
+    try {
+      const res = await mcp.searchFoodCandidates({
+        query: 'dosa',
+        locationLabel: 'Bengaluru',
+        areaId: 'south_gate',
+      });
+      assert.equal(res.provider_mode, 'live_mcp');
+      assert.equal(res.freshness, 'provider_live');
+      assert.equal(res.tool_used, 'search_restaurants');
+      assert.equal(res.candidates.length, 1);
+      assert.equal(res.candidates[0].candidate_id, 'swiggy_mcp_swg_901');
+      assert.equal(res.candidates[0].estimated_total_minutes, 18);
+      assert.ok(res.candidates[0].dietary_tags.includes('veg'));
     } finally {
       server.close();
     }

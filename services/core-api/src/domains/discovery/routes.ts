@@ -14,6 +14,7 @@ import { forbiddenError } from '../../errors.js';
 import type { TelemetryRegistry } from '../../telemetry.js';
 import { getMe } from '../users/service.js';
 import { getMealWindows } from '../timetable/service.js';
+import { fetchLiveSwiggyMcpForUser } from '../swiggy-mcp/service.js';
 import { fetchLiveVendorCandidates } from '../vendor/service.js';
 import {
   mergeDiscoveryResults,
@@ -90,8 +91,8 @@ export function registerDiscoveryRoutes(
         )
       );
 
-      const [providerRes, liveVendorCandidates] = await Promise.all([
-        isDemoUser || liveMcpConfigured
+      const [providerRes, swiggyMcpRes, liveVendorCandidates] = await Promise.all([
+        isDemoUser || (liveMcpConfigured && !deps.config.SWIGGY_MCP_URL.includes('mcp.swiggy.com'))
           ? deps.downstream.fetchCandidates({
               area_id: query.area_id ?? me.user.campus_zone_id,
               cuisine: query.cuisine ?? null,
@@ -102,6 +103,15 @@ export function registerDiscoveryRoutes(
               provider_mode: 'live_mcp' as const,
               freshness: 'provider_live' as const,
             }),
+        fetchLiveSwiggyMcpForUser(deps.db, deps.config, deps.telemetry, {
+          userId,
+          locationLabel: me.user.selected_locations?.[0]?.label ?? me.user.campus_name ?? undefined,
+          areaId: query.area_id ?? me.user.campus_zone_id,
+          cuisine: query.cuisine ?? null,
+          budgetBand: query.budget_band ?? me.preferences.budget_band,
+          lat: me.user.selected_locations?.[0]?.lat,
+          lng: me.user.selected_locations?.[0]?.lng,
+        }),
         fetchLiveVendorCandidates(deps.db, {
           area_id: query.area_id ?? me.user.campus_zone_id,
           cuisine: query.cuisine ?? null,
@@ -111,9 +121,15 @@ export function registerDiscoveryRoutes(
         }),
       ]);
 
-      const mergedCandidates = [...liveVendorCandidates, ...providerRes.candidates];
-      const effectiveMode = liveVendorCandidates.length > 0 || !isDemoUser ? 'live_mcp' : providerRes.provider_mode;
-      const effectiveFreshness = liveVendorCandidates.length > 0 || !isDemoUser ? 'provider_live' : providerRes.freshness;
+      const mergedCandidates = [
+        ...liveVendorCandidates,
+        ...swiggyMcpRes.candidates,
+        ...providerRes.candidates,
+      ];
+      const hasRealSources =
+        liveVendorCandidates.length > 0 || swiggyMcpRes.usedLiveMcp || !isDemoUser;
+      const effectiveMode = hasRealSources ? 'live_mcp' : providerRes.provider_mode;
+      const effectiveFreshness = hasRealSources ? 'provider_live' : providerRes.freshness;
 
       if (!selectedWindow) {
         return mergeDiscoveryResults({

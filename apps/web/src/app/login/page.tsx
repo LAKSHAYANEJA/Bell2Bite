@@ -286,7 +286,7 @@ export default function LoginPage() {
             </div>
 
             {/* Dedicated Partner / Admin Portal Button ONLY */}
-            <div className="pt-4 border-t border-slate-200/80">
+            <div className="pt-4 border-t border-slate-200/80 space-y-3">
               <a
                 href="/partner/"
                 className="w-full rounded-2xl bg-[#160b3b]/5 hover:bg-[#160b3b] hover:text-white border border-[#160b3b]/15 p-3.5 flex items-center justify-between gap-3 transition group"
@@ -304,6 +304,11 @@ export default function LoginPage() {
                 </div>
                 <ArrowRight className="w-4 h-4 shrink-0 group-hover:translate-x-1 transition-transform" />
               </a>
+              <div className="text-center text-[11px] text-slate-500">
+                <Link href="/privacy" className="font-bold hover:text-[#ff5a1f] underline">
+                  Privacy Policy &amp; Data Deletion
+                </Link>
+              </div>
             </div>
           </div>
         </motion.div>

@@ -291,3 +291,12 @@ export interface VendorMenuItemPublic {
   description: string | null;
   image_key: string | null;
 }
+
+export interface SwiggyMcpConnectionStatus {
+  connected: boolean;
+  status: "connected" | "expired" | "disconnected";
+  mcp_endpoint: string;
+  scopes: string;
+  expires_at: string | null;
+  last_used_at: string | null;
+}
