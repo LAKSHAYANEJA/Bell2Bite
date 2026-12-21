@@ -56,6 +56,7 @@ export async function createNotification(
     );
     const mapped = mapNotification(res.rows[0]);
     liveSyncBus.emitToUser(params.recipientUserId, params.sseEvent ?? 'notification', mapped);
+    liveSyncBus.recordNotificationMetric(params.category);
     return mapped;
   } catch {
     return null;

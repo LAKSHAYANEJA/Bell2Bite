@@ -24,3 +24,35 @@ groups:
           severity: critical
         annotations:
           summary: "Core API 5xx error rate detected"
+
+      - alert: DbPoolSaturation
+        expr: bell2bite_db_pool_connections{state="waiting"} > 3
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL pool waiting connections > 3"
+
+      - alert: SwiggyMcpDegraded
+        expr: sum(rate(bell2bite_provider_call_duration_ms_count{mode="live_mcp",outcome!="ok"}[5m])) > 0.2
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Live Swiggy MCP calls experiencing elevated failures or timeouts"
+
+      - alert: AuthFailureSpike
+        expr: sum(rate(bell2bite_auth_events_total{outcome="failure"}[5m])) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elevated authentication or OAuth failure rate detected"
+
+      - alert: ClientLcpDegraded
+        expr: histogram_quantile(0.75, sum(rate(bell2bite_client_web_vitals_ms_bucket{metric="LCP"}[5m])) by (le)) > 2500
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Client Largest Contentful Paint p75 exceeded 2500ms Good CWV threshold"

@@ -53,6 +53,8 @@ services:
       CRAVEGRAPH_MIN_COHORT_THRESHOLD: ${CRAVEGRAPH_MIN_COHORT_THRESHOLD:-10}
       INTELLIGENCE_BASE_URL: ${INTELLIGENCE_BASE_URL:-http://intelligence:8000}
       INTELLIGENCE_TIMEOUT_MS: ${INTELLIGENCE_TIMEOUT_MS:-800}
+      OTEL_SERVICE_NAME: bell2bite-core-api
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     ports:
       - "${CORE_API_PORT:-4000}:4000"
     healthcheck:
@@ -85,6 +87,33 @@ services:
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
     ports:
       - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    container_name: bell2bite-grafana
+    profiles: ["monitoring"]
+    depends_on:
+      - prometheus
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-bell2bite_local}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+    ports:
+      - "3001:3000"
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.65.0
+    container_name: bell2bite-jaeger
+    profiles: ["monitoring"]
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"
+      - "4318:4318"
 
 volumes:
   bell2bite_pgdata:

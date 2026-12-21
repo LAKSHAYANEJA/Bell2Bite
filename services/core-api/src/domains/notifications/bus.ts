@@ -7,9 +7,23 @@ export interface RealtimeEventEnvelope {
 }
 
 class LiveSyncBus extends EventEmitter {
+  private metricObserver: ((category: string) => void) | null = null;
+
   constructor() {
     super();
     this.setMaxListeners(500);
+  }
+
+  setNotificationMetricObserver(fn: ((category: string) => void) | null) {
+    this.metricObserver = fn;
+  }
+
+  recordNotificationMetric(category: string) {
+    try {
+      this.metricObserver?.(category);
+    } catch {
+      // Never block notifications on telemetry observer failure
+    }
   }
 
   emitToUser(userId: string, event: string, data: unknown) {

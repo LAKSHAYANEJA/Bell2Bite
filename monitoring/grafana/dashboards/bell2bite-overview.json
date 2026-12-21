@@ -1,0 +1,216 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "liveNow": true,
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Core API Throughput (req/s)",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        {
+          "expr": "sum(rate(bell2bite_http_request_duration_ms_count[1m]))",
+          "legendFormat": "RPS",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "reqps", "decimals": 2 } }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "5xx Error Rate (%)",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        {
+          "expr": "100 * sum(rate(bell2bite_http_request_duration_ms_count{status_code=~\"5..\"}[1m])) / clamp_min(sum(rate(bell2bite_http_request_duration_ms_count[1m])), 1)",
+          "legendFormat": "5xx %",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 0.5 },
+              { "color": "red", "value": 1 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Active Real-Time SSE Streams",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        {
+          "expr": "bell2bite_sse_active_connections",
+          "legendFormat": "Streams",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "none" } }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Cache Hit Ratio (%)",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        {
+          "expr": "100 * sum(rate(bell2bite_cache_operations_total{result=\"hit\"}[5m])) / clamp_min(sum(rate(bell2bite_cache_operations_total[5m])), 1)",
+          "legendFormat": "Hit %",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percent", "decimals": 1 } }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Core API Latency Percentiles (p50 / p95 / p99 ms)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(bell2bite_http_request_duration_ms_bucket[1m])) by (le))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(bell2bite_http_request_duration_ms_bucket[1m])) by (le))",
+          "legendFormat": "p95 (SLO <150ms)",
+          "refId": "B"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum(rate(bell2bite_http_request_duration_ms_bucket[1m])) by (le))",
+          "legendFormat": "p99",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ms" } }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Route-Level p95 Latency & Rate Limits (429/s)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        {
+          "expr": "topk(8, histogram_quantile(0.95, sum(rate(bell2bite_http_request_duration_ms_bucket[1m])) by (le, route)))",
+          "legendFormat": "p95 {{route}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(bell2bite_rate_limited_total[1m]))",
+          "legendFormat": "HTTP 429/s",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ms" } }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Meal-Window Engine vs Intelligence & Swiggy MCP Latency (p95 ms)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(bell2bite_timetable_calc_duration_ms_bucket[1m])) by (le))",
+          "legendFormat": "Timetable Calc p95 (SLO <50ms)",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(bell2bite_intelligence_call_duration_ms_bucket[1m])) by (le, outcome))",
+          "legendFormat": "FastAPI Intelligence ({{outcome}})",
+          "refId": "B"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(bell2bite_provider_call_duration_ms_bucket[1m])) by (le, mode))",
+          "legendFormat": "Swiggy / Provider ({{mode}})",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ms" } }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "PostgreSQL Connection Pool Saturation",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        {
+          "expr": "bell2bite_db_pool_connections",
+          "legendFormat": "Pool {{state}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "none" } }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Campus Orders, Notifications & Auth Events",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        {
+          "expr": "sum(rate(bell2bite_orders_placed_total[5m])) by (persona)",
+          "legendFormat": "Orders/s ({{persona}})",
+          "refId": "A"
+        },
+        {
+          "expr": "sum(rate(bell2bite_notifications_sent_total[5m])) by (category)",
+          "legendFormat": "Notif/s ({{category}})",
+          "refId": "B"
+        },
+        {
+          "expr": "sum(rate(bell2bite_auth_events_total[5m])) by (action, outcome)",
+          "legendFormat": "Auth {{action}} ({{outcome}})",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Client Web Vitals & Mobile Boot (p75 ms)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.75, sum(rate(bell2bite_client_web_vitals_ms_bucket[5m])) by (le, surface, metric))",
+          "legendFormat": "{{surface}} {{metric}} p75",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ms" } }
+    }
+  ],
+  "refresh": "5s",
+  "schemaVersion": 39,
+  "tags": ["bell2bite", "slo", "otel", "k6"],
+  "templating": { "list": [] },
+  "time": { "from": "now-30m", "to": "now" },
+  "title": "Bell2Bite Full-Stack SLO & Load Overview",
+  "uid": "bell2bite-overview",
+  "version": 1
+}

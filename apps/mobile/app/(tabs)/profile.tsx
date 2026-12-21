@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Linking, Modal, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
 import {
   BUDGET_BAND_PAISE_RANGES,
@@ -33,6 +34,8 @@ import {
   TextField,
 } from '@bell2bite/mobile-ui';
 import { CampusPlacePicker } from '../../src/components/CampusPlacePicker';
+import { WEB_APP_URL } from '../../src/config/env';
+import { apiClient } from '../../src/lib/api';
 import { useAuthActions } from '../../src/hooks/useAuthSession';
 import {
   useBlocksQuery,
@@ -54,10 +57,16 @@ const PERSONAS: Array<{ value: CampusPersona; label: string }> = [
 
 export default function ProfileSettingsScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { isConnected } = useNetworkStatus();
   const { signOut } = useAuthActions();
 
   const meQuery = useMeQuery();
+  const swiggyStatusQuery = useQuery({
+    queryKey: ['swiggy-mcp-status'],
+    queryFn: () => apiClient.swiggyMcp.getStatus(),
+    enabled: Boolean(meQuery.data),
+  });
   const blocksQuery = useBlocksQuery();
   const ordersQuery = useMyOrdersQuery();
   const updatePrefs = useUpdatePreferencesMutation();
@@ -84,6 +93,9 @@ export default function ProfileSettingsScreen() {
     requestId?: string | null;
   } | null>(null);
   const [blocksModalOpen, setBlocksModalOpen] = useState(false);
+  const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
+  const [swiggyBusy, setSwiggyBusy] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   const collegeSpotsQuery = useCollegeSpotsQuery(primaryCollegeId ?? meQuery.data?.user.primary_college_id);
   const spots = loadedSpots.length > 0 ? loadedSpots : collegeSpotsQuery.data?.items ?? [];
@@ -479,6 +491,67 @@ export default function ProfileSettingsScreen() {
             )}
           </Card>
 
+          <SectionHeader
+            title="Swiggy Live Food Discovery"
+            subtitle="Optional off-campus restaurant picks & real-time ETAs"
+          />
+
+          <Card style={styles.sectionCard}>
+            <Text style={styles.switchDesc}>
+              {swiggyStatusQuery.data?.connected
+                ? 'Your Swiggy account is linked for live nearby kitchen picks.'
+                : 'Link your Swiggy account once to include off-campus delivery options during long breaks.'}
+            </Text>
+            {swiggyStatusQuery.data?.connected ? (
+              <Button
+                label={swiggyBusy ? 'Disconnecting...' : 'Disconnect Swiggy Account'}
+                variant="outline"
+                disabled={swiggyBusy || !isConnected}
+                onPress={async () => {
+                  setSwiggyBusy(true);
+                  try {
+                    await apiClient.swiggyMcp.disconnect();
+                    await queryClient.invalidateQueries({ queryKey: ['swiggy-mcp-status'] });
+                    await queryClient.invalidateQueries({ queryKey: ['discovery'] });
+                    setSaveNotice('Swiggy account disconnected.');
+                  } catch (err) {
+                    setSaveErr({
+                      message:
+                        err instanceof Error ? err.message : 'Unable to disconnect Swiggy.',
+                    });
+                  } finally {
+                    setSwiggyBusy(false);
+                  }
+                }}
+              />
+            ) : (
+              <Button
+                label={swiggyBusy ? 'Opening Swiggy Sign-In...' : 'Connect Swiggy Account'}
+                variant="primary"
+                disabled={swiggyBusy || !isConnected}
+                onPress={async () => {
+                  setSwiggyBusy(true);
+                  try {
+                    const res = await apiClient.swiggyMcp.startOAuth({
+                      client_platform: 'mobile',
+                      return_to: 'bell2bite:///profile?swiggy=connected',
+                    });
+                    await Linking.openURL(res.authorize_url);
+                  } catch (err) {
+                    setSaveErr({
+                      message:
+                        err instanceof Error
+                          ? err.message
+                          : 'Unable to open Swiggy sign-in right now.',
+                    });
+                  } finally {
+                    setSwiggyBusy(false);
+                  }
+                }}
+              />
+            )}
+          </Card>
+
           <Card style={styles.sectionCard}>
             <Button
               label={`Hidden / Blocked People (${blocksQuery.data?.items.length ?? 0})`}
@@ -486,8 +559,55 @@ export default function ProfileSettingsScreen() {
               onPress={() => setBlocksModalOpen(true)}
             />
             <Button
-              label="Sign Out"
+              label="Privacy Policy & Data Safety"
+              variant="outline"
+              onPress={() => {
+                if (WEB_APP_URL) {
+                  void Linking.openURL(`${WEB_APP_URL}/privacy`);
+                } else {
+                  setPrivacyModalOpen(true);
+                }
+              }}
+            />
+            <Button
+              label={deletingAccount ? 'Deleting Account...' : 'Delete Account Permanently'}
               variant="danger"
+              disabled={deletingAccount || !isConnected}
+              onPress={() => {
+                Alert.alert(
+                  'Delete Account Permanently?',
+                  'This immediately removes your saved timetable, preferences, notifications, AfterClass tables, and any linked Swiggy access.',
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Delete Forever',
+                      style: 'destructive',
+                      onPress: () => {
+                        void (async () => {
+                          setDeletingAccount(true);
+                          try {
+                            await apiClient.me.deleteAccount();
+                            await signOut();
+                          } catch (err) {
+                            setSaveErr({
+                              message:
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Unable to delete account right now.',
+                            });
+                          } finally {
+                            setDeletingAccount(false);
+                          }
+                        })();
+                      },
+                    },
+                  ]
+                );
+              }}
+            />
+            <Button
+              label="Sign Out"
+              variant="outline"
               onPress={() => void signOut()}
             />
           </Card>
@@ -528,6 +648,31 @@ export default function ProfileSettingsScreen() {
               <Text style={styles.switchDesc}>You have not blocked any users.</Text>
             </Card>
           )}
+        </ScreenContainer>
+      </Modal>
+
+      <Modal visible={privacyModalOpen} animationType="slide" presentationStyle="pageSheet">
+        <ScreenContainer>
+          <View style={styles.modalHeader}>
+            <Text style={styles.title}>Privacy &amp; Data Safety</Text>
+            <Pressable onPress={() => setPrivacyModalOpen(false)} accessibilityRole="button">
+              <Ionicons name="close" size={24} color={colors.inkPrimary} />
+            </Pressable>
+          </View>
+          <Card style={styles.sectionCard}>
+            <Text style={styles.switchLabel}>What Bell2Bite Collects</Text>
+            <Text style={styles.switchDesc}>
+              Only your verified name, email, campus role, class timetable, dietary settings, and pinned campus or village spots so food matches fit before your next bell.
+            </Text>
+            <Text style={styles.switchLabel}>Swiggy Account Link</Text>
+            <Text style={styles.switchDesc}>
+              Optional. Signing in links your Swiggy account through Swiggy&apos;s own sign-in page; access tokens stay encrypted and can be removed anytime.
+            </Text>
+            <Text style={styles.switchLabel}>Account Deletion</Text>
+            <Text style={styles.switchDesc}>
+              Tap Delete Account Permanently on your Profile screen anytime to remove personal records immediately.
+            </Text>
+          </Card>
         </ScreenContainer>
       </Modal>
     </ScreenContainer>

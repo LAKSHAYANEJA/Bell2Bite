@@ -107,12 +107,23 @@ export async function buildWorkerApp(options: BuildWorkerAppOptions = {}): Promi
     });
   });
 
-  app.post('/jobs/publish-outbox', { preHandler: requireWorkerAuth }, async (_request, reply) => {
-    const result = await publishPendingOutboxEvents(db, publisher, config);
-    if (result.failed > 0) {
-      return reply.status(502).send(result);
+  app.post('/jobs/publish-outbox', { preHandler: requireWorkerAuth }, async (request, reply) => {
+    try {
+      const result = await publishPendingOutboxEvents(db, publisher, config);
+      if (result.failed > 0) {
+        request.log.warn({ error: result.error, failed: result.failed }, 'Outbox publish batch failed');
+        return reply.status(502).send(result);
+      }
+      return result;
+    } catch (err) {
+      request.log.error(err, 'Unexpected /jobs/publish-outbox error');
+      return reply.status(500).send({
+        error: {
+          code: 'OUTBOX_JOB_ERROR',
+          message: err instanceof Error ? err.message : 'Unexpected outbox job error',
+        },
+      });
     }
-    return result;
   });
 
   app.post('/jobs/aggregate-cravegraph', { preHandler: requireWorkerAuth }, async (request) => {

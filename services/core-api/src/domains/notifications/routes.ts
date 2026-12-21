@@ -4,6 +4,7 @@ import type { AppConfig } from '../../config.js';
 import type { DbHandle } from '../../db.js';
 import { verifyJwt } from '../../auth.js';
 import { AppError } from '../../errors.js';
+import type { TelemetryRegistry } from '../../telemetry.js';
 import { getMe } from '../users/service.js';
 import { liveSyncBus, type RealtimeEventEnvelope } from './bus.js';
 import {
@@ -19,6 +20,7 @@ export function registerNotificationRoutes(
   deps: {
     config: AppConfig;
     db: DbHandle;
+    telemetry?: TelemetryRegistry;
     authenticate: (req: any) => Promise<void>;
   }
 ) {
@@ -78,14 +80,27 @@ export function registerNotificationRoutes(
       const verified = verifyJwt(rawToken, deps.config);
       const userId = verified.sub;
 
+      const allowedOrigins = deps.config.CORS_ALLOWED_ORIGINS.split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const reqOrigin = typeof request.headers.origin === 'string' ? request.headers.origin : '';
+      const allowOriginHeader =
+        allowedOrigins.length > 0 && reqOrigin && allowedOrigins.includes(reqOrigin)
+          ? reqOrigin
+          : allowedOrigins.length > 0
+            ? allowedOrigins[0]
+            : '*';
+
       reply.raw.writeHead(200, {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache, no-transform',
         Connection: 'keep-alive',
         'X-Accel-Buffering': 'no',
-        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Origin': allowOriginHeader,
       });
 
+      deps.telemetry?.sseActiveConnections.inc();
+      let closed = false;
       const sendFrame = (msg: RealtimeEventEnvelope) => {
         if (reply.raw.writableEnded) return;
         reply.raw.write(`event: ${msg.event}\ndata: ${JSON.stringify(msg.data)}\n\n`);
@@ -111,6 +126,19 @@ export function registerNotificationRoutes(
         // user profile lookup optional for stream
       }
 
+      const isProbeOnce = String((request.query as Record<string, unknown>)?.once || '') === '1';
+      if (isProbeOnce) {
+        if (!closed) {
+          closed = true;
+          deps.telemetry?.sseActiveConnections.dec();
+        }
+        for (const u of unsubs) u();
+        if (!reply.raw.writableEnded) {
+          reply.raw.end();
+        }
+        return reply;
+      }
+
       const pingTimer = setInterval(() => {
         if (!reply.raw.writableEnded) {
           reply.raw.write(': keep-alive\n\n');
@@ -118,6 +146,10 @@ export function registerNotificationRoutes(
       }, 20_000);
 
       request.raw.on('close', () => {
+        if (!closed) {
+          closed = true;
+          deps.telemetry?.sseActiveConnections.dec();
+        }
         clearInterval(pingTimer);
         for (const u of unsubs) u();
         if (!reply.raw.writableEnded) {

@@ -1,0 +1,27 @@
+name: BELL2BITE Scheduled Uptime & Latency Probe ($0)
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+jobs:
+  probe:
+    name: Probe Staging Health, Readiness & Latency
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ vars.CORE_API_URL != '' }}
+
+    steps:
+      - name: Check Core API /healthz & /ready
+        env:
+          CORE_API_URL: ${{ vars.CORE_API_URL }}
+          WEB_URL: ${{ vars.WEB_URL }}
+        run: |
+          set -euo pipefail
+          curl -fsS --max-time 25 -w "\nCore /healthz: HTTP %{http_code} in %{time_total}s\n" "${CORE_API_URL%/}/healthz"
+          curl -fsS --max-time 25 -w "\nCore /ready: HTTP %{http_code} in %{time_total}s\n" "${CORE_API_URL%/}/ready"
+          if [ -n "${WEB_URL:-}" ]; then
+            curl -fsS -o /dev/null --max-time 25 -w "Web /login: HTTP %{http_code} in %{time_total}s\n" "${WEB_URL%/}/login"
+            curl -fsS -o /dev/null --max-time 25 -w "Web /privacy: HTTP %{http_code} in %{time_total}s\n" "${WEB_URL%/}/privacy"
+          fi

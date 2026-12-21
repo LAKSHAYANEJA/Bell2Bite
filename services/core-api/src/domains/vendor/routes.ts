@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { AppConfig } from '../../config.js';
 import type { DbHandle } from '../../db.js';
 import type { CacheHandle } from '../../cache.js';
+import type { TelemetryRegistry } from '../../telemetry.js';
 import { requireRoles } from '../../auth.js';
 import {
   createCampusOrder,
@@ -27,6 +28,7 @@ export function registerVendorRoutes(
     config: AppConfig;
     db: DbHandle;
     cache: CacheHandle;
+    telemetry?: TelemetryRegistry;
     authenticate: (req: any) => Promise<void>;
   }
 ) {
@@ -179,6 +181,10 @@ export function registerVendorRoutes(
     },
     async (request, reply) => {
       const order = await createCampusOrder(deps.db, request.authUser!.id, request.body);
+      deps.telemetry?.ordersPlacedTotal.inc({
+        persona: order.student_persona || 'student',
+        status: order.status,
+      });
       return reply.status(201).send(order);
     }
   );

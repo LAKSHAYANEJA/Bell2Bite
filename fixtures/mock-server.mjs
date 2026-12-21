@@ -756,6 +756,11 @@ const server = http.createServer(async (req, res) => {
       );
     }
 
+    if (req.method === 'POST' && url.pathname === '/v1/telemetry/web-vitals') {
+      await readBody(req);
+      return sendJson(res, 202, { accepted: true }, requestId);
+    }
+
     return sendJson(res, 404, state.errors.not_found, requestId);
   } catch (err) {
     return sendJson(

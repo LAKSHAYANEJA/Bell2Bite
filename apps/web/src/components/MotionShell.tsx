@@ -7,15 +7,99 @@ import { useBell2Bite } from "@/lib/bell2bite-store";
 import { Navbar } from "@/components/Navbar";
 import { PageHandoffSkeleton } from "@/components/Skeletons";
 
-const PUBLIC_AUTH_ROUTES = new Set(["/login", "/register", "/forgot-password"]);
+const PUBLIC_AUTH_ROUTES = new Set(["/login", "/register", "/forgot-password", "/privacy"]);
+
+function sanitizeMetricRoute(rawPath: string): string {
+  const base = rawPath.split("?")[0] || "/";
+  const cleaned = base.replace(/[^a-zA-Z0-9/_-]/g, "").slice(0, 80);
+  return cleaned.startsWith("/") ? cleaned : "/";
+}
 
 export function MotionShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { authStatus, profile, loadingData } = useBell2Bite();
+  const { authStatus, profile, loadingData, coreApiUrl } = useBell2Bite();
 
   const isAuthPage = PUBLIC_AUTH_ROUTES.has(pathname);
   const isOnboardingPage = pathname === "/onboarding";
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !coreApiUrl) return;
+    const sent = new Set<string>();
+    const route = sanitizeMetricRoute(pathname);
+    const sendMetric = (metric: "TTFB" | "FCP" | "LCP" | "INP" | "CLS", valueMs: number) => {
+      if (!Number.isFinite(valueMs) || valueMs < 0 || sent.has(metric)) return;
+      sent.add(metric);
+      const payload = JSON.stringify({
+        surface: "web",
+        metric,
+        value_ms: Math.min(120000, Math.round(valueMs * 100) / 100),
+        route,
+      });
+      const url = `${coreApiUrl}/v1/telemetry/web-vitals`;
+      void fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+        keepalive: true,
+        credentials: "omit",
+      }).catch(() => undefined);
+    };
+
+    try {
+      const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+      if (nav && nav.responseStart > 0) {
+        sendMetric("TTFB", nav.responseStart - nav.requestStart);
+      }
+    } catch {
+      // ignore unsupported Timing API
+    }
+
+    const observers: PerformanceObserver[] = [];
+    if (typeof PerformanceObserver !== "undefined") {
+      try {
+        const paintObs = new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            if (entry.name === "first-contentful-paint") {
+              sendMetric("FCP", entry.startTime);
+            }
+          }
+        });
+        paintObs.observe({ type: "paint", buffered: true });
+        observers.push(paintObs);
+      } catch {
+        // ignore
+      }
+
+      try {
+        let lastLcp = 0;
+        const lcpObs = new PerformanceObserver((list) => {
+          const entries = list.getEntries();
+          const last = entries[entries.length - 1];
+          if (last) lastLcp = last.startTime;
+        });
+        lcpObs.observe({ type: "largest-contentful-paint", buffered: true });
+        observers.push(lcpObs);
+
+        const flushLcp = () => {
+          if (lastLcp > 0) sendMetric("LCP", lastLcp);
+        };
+        window.addEventListener("pagehide", flushLcp, { once: true });
+      } catch {
+        // ignore
+      }
+    }
+
+    return () => {
+      for (const obs of observers) {
+        try {
+          obs.disconnect();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [coreApiUrl, pathname]);
 
   useEffect(() => {
     if (authStatus === "checking") return;

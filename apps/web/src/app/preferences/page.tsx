@@ -1,15 +1,20 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   BadgeCheck,
   Clock,
+  ExternalLink,
+  Link2,
   LogOut,
   MapPin,
   Pencil,
   ShieldCheck,
   Store,
+  Trash2,
+  Unlink,
   Utensils,
   Wallet,
 } from "lucide-react";
@@ -57,8 +62,24 @@ function SwitchToggle({
 
 export default function PreferencesPage() {
   const router = useRouter();
-  const { profile, timetable, campusOrders, collegeSpots, updateProfile, signOut } = useBell2Bite();
+  const {
+    profile,
+    timetable,
+    campusOrders,
+    collegeSpots,
+    swiggyStatus,
+    refreshSwiggyStatus,
+    startSwiggyConnect,
+    disconnectSwiggy,
+    deleteMyAccount,
+    updateProfile,
+    signOut,
+  } = useBell2Bite();
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
+  const [swiggyBusy, setSwiggyBusy] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteText, setDeleteText] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [editingIdentity, setEditingIdentity] = useState(false);
   const [draftName, setDraftName] = useState(profile.display_name);
   const [draftZone, setDraftZone] = useState(profile.campus_zone_id ?? "Main Campus");
@@ -70,6 +91,18 @@ export default function PreferencesPage() {
     setSavedBanner(msg);
     setTimeout(() => setSavedBanner(null), 2600);
   };
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const swiggyFlag = params.get("swiggy");
+    if (swiggyFlag === "connected") {
+      setSavedBanner("Swiggy account linked! Live nearby picks will now join your campus search.");
+      void refreshSwiggyStatus();
+    } else if (swiggyFlag === "error") {
+      setSavedBanner("Could not complete Swiggy sign-in. Please try again.");
+    }
+  }, [refreshSwiggyStatus]);
 
   const initials = (profile.display_name || "BB")
     .split(" ")
@@ -416,6 +449,54 @@ export default function PreferencesPage() {
               Open
             </span>
           </a>
+
+          <div
+            id="swiggy"
+            className="rounded-2xl border border-orange-200 bg-orange-50/70 p-4 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-black text-[#160b3b] flex items-center gap-1.5">
+                  <Link2 className="w-4 h-4 text-[#ff5a1f]" /> Swiggy Live Food Discovery
+                </div>
+                <div className="text-[11px] text-slate-600 mt-0.5">
+                  {swiggyStatus?.connected
+                    ? "Your Swiggy account is linked for live nearby kitchen picks & arrival times."
+                    : "Link your Swiggy account once to include live off-campus delivery options during breaks."}
+                </div>
+              </div>
+              {swiggyStatus?.connected ? (
+                <button
+                  type="button"
+                  disabled={swiggyBusy}
+                  onClick={async () => {
+                    setSwiggyBusy(true);
+                    await disconnectSwiggy();
+                    setSwiggyBusy(false);
+                    notify("Swiggy account disconnected.");
+                  }}
+                  className="shrink-0 px-3 py-1.5 rounded-full border border-slate-300 bg-white text-slate-700 text-[11px] font-extrabold flex items-center gap-1 cursor-pointer hover:bg-slate-50"
+                >
+                  <Unlink className="w-3.5 h-3.5" /> Disconnect
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={swiggyBusy}
+                  onClick={async () => {
+                    setSwiggyBusy(true);
+                    const res = await startSwiggyConnect("/preferences?swiggy=connected");
+                    setSwiggyBusy(false);
+                    if (!res.ok && res.message) notify(res.message);
+                  }}
+                  className="shrink-0 px-3.5 py-1.5 rounded-full bg-[#ff5a1f] text-white text-[11px] font-black flex items-center gap-1 cursor-pointer hover:opacity-95 shadow-sm"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  {swiggyBusy ? "Opening..." : "Connect Swiggy"}
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -451,6 +532,66 @@ export default function PreferencesPage() {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+      </section>
+      {/* Account & Data Safety (Store Compliance) */}
+      <section className="b2b-card p-5 space-y-3 border border-rose-200/80">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-black text-[#160b3b]">Account &amp; Data Safety</h2>
+            <p className="text-[11px] text-slate-500">
+              Review our Privacy Policy or permanently delete your Bell2Bite account anytime.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/privacy"
+              className="px-3.5 py-2 rounded-full border border-slate-200 text-xs font-extrabold text-[#160b3b] hover:border-[#ff5a1f]"
+            >
+              Privacy Policy
+            </Link>
+            <button
+              type="button"
+              onClick={() => setShowDeleteConfirm((v) => !v)}
+              className="px-3.5 py-2 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Delete Account
+            </button>
+          </div>
+        </div>
+
+        {showDeleteConfirm && (
+          <div className="rounded-2xl bg-rose-50 border border-rose-200 p-4 space-y-3">
+            <p className="text-xs font-bold text-rose-900">
+              This permanently deletes your saved timetable, preferences, notifications, campus tables, and any linked Swiggy access. Type <strong>DELETE</strong> below to confirm.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={deleteText}
+                onChange={(e) => setDeleteText(e.target.value)}
+                placeholder="Type DELETE to confirm"
+                className="flex-1 min-w-[180px] rounded-xl border border-rose-300 bg-white px-3 py-2 text-xs font-bold"
+              />
+              <button
+                type="button"
+                disabled={deleteBusy || deleteText.trim().toUpperCase() !== "DELETE"}
+                onClick={async () => {
+                  setDeleteBusy(true);
+                  const res = await deleteMyAccount();
+                  setDeleteBusy(false);
+                  if (res.ok) {
+                    router.replace("/login");
+                  } else if (res.message) {
+                    notify(res.message);
+                  }
+                }}
+                className="px-4 py-2 rounded-full bg-rose-600 text-white text-xs font-black disabled:opacity-40 cursor-pointer"
+              >
+                {deleteBusy ? "Removing..." : "Confirm Permanent Delete"}
+              </button>
+            </div>
           </div>
         )}
       </section>

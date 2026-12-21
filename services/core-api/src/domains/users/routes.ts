@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { AppConfig } from '../../config.js';
 import type { DbHandle } from '../../db.js';
 import type { CacheHandle } from '../../cache.js';
-import { getMe, updateConsent, updatePreferences } from './service.js';
+import { deleteUserAccount, getMe, updateConsent, updatePreferences } from './service.js';
 
 export function registerUserRoutes(
   app: FastifyInstance,
@@ -43,6 +43,17 @@ export function registerUserRoutes(
     },
     async (request) => {
       return updateConsent(deps.db, request.authUser!.id, request.body);
+    }
+  );
+
+  app.delete(
+    '/v1/me',
+    {
+      preHandler: [deps.authenticate],
+      schema: { tags: ['User & Consent'], summary: 'Permanently delete user account & PII (Store compliance)' },
+    },
+    async (request) => {
+      return deleteUserAccount(deps.db, deps.cache, request.authUser!.id);
     }
   );
 }
