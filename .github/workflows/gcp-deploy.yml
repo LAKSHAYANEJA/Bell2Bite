@@ -404,6 +404,9 @@ jobs:
             gcloud pubsub topics add-iam-policy-binding bell2bite-domain-events \
               --member="serviceAccount:${COMPUTE_SA}" \
               --role="roles/pubsub.publisher" || echo "::warning::Could not bind roles/pubsub.publisher to ${COMPUTE_SA}"
+            gcloud projects add-iam-policy-binding "$GCP_PROJECT_ID" \
+              --member="serviceAccount:${COMPUTE_SA}" \
+              --role="roles/pubsub.publisher" >/dev/null 2>&1 || true
             gcloud pubsub topics add-iam-policy-binding bell2bite-domain-events-dlq \
               --member="serviceAccount:${PUBSUB_SA}" \
               --role="roles/pubsub.publisher" >/dev/null || true

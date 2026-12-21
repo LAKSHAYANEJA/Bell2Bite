@@ -37,20 +37,12 @@ export function MotionShell({ children }: { children: React.ReactNode }) {
         route,
       });
       const url = `${coreApiUrl}/v1/telemetry/web-vitals`;
-      try {
-        if (navigator.sendBeacon) {
-          const blob = new Blob([payload], { type: "application/json" });
-          navigator.sendBeacon(url, blob);
-          return;
-        }
-      } catch {
-        // Fallback to keepalive fetch
-      }
       void fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: payload,
         keepalive: true,
+        credentials: "omit",
       }).catch(() => undefined);
     };
 

@@ -26,16 +26,20 @@ jobs:
           fi
           TARGET_URL="${TARGET_URL%/}"
 
+          READY_STATUS=$(curl -sS --max-time 30 -o /tmp/worker-ready.json -w "%{http_code}" "${TARGET_URL}/ready" || echo "000")
+          echo "GET /ready -> HTTP ${READY_STATUS}"
+          cat /tmp/worker-ready.json 2>/dev/null || true
+          echo ""
+
           for route in /jobs/publish-outbox /jobs/aggregate-cravegraph; do
             STATUS=$(curl -sS --max-time 45 -o /tmp/worker-job.json -w "%{http_code}" -X POST "${TARGET_URL}${route}" \
               -H "Authorization: Bearer ${WORKER_AUTH_TOKEN}" \
               -H "Content-Type: application/json" \
-              -d '{}')
-            echo "POST ${route} -> HTTP ${STATUS}"
-            cat /tmp/worker-job.json
-            echo ""
-            if [ "$STATUS" -ge 400 ]; then
-              echo "::error::${route} failed with HTTP ${STATUS}"
+              -d '{}' || echo "000")
+            BODY=$(tr '\r\n' ' ' < /tmp/worker-job.json 2>/dev/null | head -c 400 || true)
+            echo "POST ${route} -> HTTP ${STATUS} | ${BODY}"
+            if [ "$STATUS" = "000" ] || [ "$STATUS" -ge 400 ]; then
+              echo "::error::${route} failed with HTTP ${STATUS}: ${BODY}"
               exit 1
             fi
           done

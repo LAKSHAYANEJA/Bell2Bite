@@ -40,7 +40,7 @@ function RootNavigator() {
   }, [sessionStatus]);
 
   useEffect(() => {
-    const handleDeepLink = (url: string | null) => {
+    const handleDeepLink = (url?: string | null) => {
       if (!url) return;
       if (url.includes('swiggy=connected')) {
         void queryClient.invalidateQueries({ queryKey: ['swiggy-mcp-status'] });

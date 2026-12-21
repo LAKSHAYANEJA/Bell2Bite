@@ -257,11 +257,11 @@ jobs:
           if [ ! -f apps/web/.next/standalone/server.js ] && [ -f apps/web/.next/standalone/apps/web/server.js ]; then
             cp -r apps/web/.next/standalone/apps/web/. apps/web/.next/standalone/
           fi
-          mkdir -p apps/web/.next/standalone/.next
-          cp -r apps/web/.next/static apps/web/.next/standalone/.next/static
-          cp -r apps/web/public apps/web/.next/standalone/public
+          mkdir -p apps/web/.next/standalone/.next/static apps/web/.next/standalone/public
+          cp -r apps/web/.next/static/. apps/web/.next/standalone/.next/static/
+          cp -r apps/web/public/. apps/web/.next/standalone/public/
           npm --prefix tests/playwright ci
-          npx --prefix tests/playwright playwright install chromium
+          npx --prefix tests/playwright playwright install --with-deps chromium
 
       - name: Run Playwright E2E, UI Jargon & Web Performance Checks
         env:
@@ -269,15 +269,34 @@ jobs:
           HOSTNAME: "127.0.0.1"
           NODE_ENV: "production"
           NEXT_TELEMETRY_DISABLED: "1"
+          MOCK_API_PORT: "4010"
+          CORE_API_URL: "http://127.0.0.1:4010"
+          NEXT_PUBLIC_CORE_API_URL: "http://127.0.0.1:4010"
           PLAYWRIGHT_WEB_URL: "http://127.0.0.1:3000"
         run: |
+          node fixtures/mock-server.mjs > /tmp/mock-pw.log 2>&1 &
+          MOCK_PID=$!
           node apps/web/.next/standalone/server.js > /tmp/next-pw.log 2>&1 &
           NEXT_PID=$!
-          trap "kill $NEXT_PID || true" EXIT
+          trap "kill $NEXT_PID $MOCK_PID 2>/dev/null || true" EXIT
+          READY=0
           for i in $(seq 1 30); do
-            if curl -fsS "http://127.0.0.1:3000/login" >/dev/null 2>&1; then
+            if curl -fsS "http://127.0.0.1:3000/login" >/dev/null 2>&1 && \
+               curl -fsS "http://127.0.0.1:4010/health" >/dev/null 2>&1; then
+              READY=1
               break
             fi
             sleep 1
           done
-          npx --prefix tests/playwright playwright test
+          if [ "$READY" -ne 1 ]; then
+            echo "=== Next.js standalone log ==="
+            cat /tmp/next-pw.log || true
+            echo "=== Mock server log ==="
+            cat /tmp/mock-pw.log || true
+            exit 1
+          fi
+          if ! npx --prefix tests/playwright playwright test; then
+            echo "=== Next.js standalone log ==="
+            cat /tmp/next-pw.log || true
+            exit 1
+          fi
