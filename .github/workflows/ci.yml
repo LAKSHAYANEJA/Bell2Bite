@@ -295,7 +295,7 @@ jobs:
             cat /tmp/mock-pw.log || true
             exit 1
           fi
-          if ! npx --prefix tests/playwright playwright test; then
+          if ! (cd tests/playwright && npx playwright test); then
             echo "=== Next.js standalone log ==="
             cat /tmp/next-pw.log || true
             exit 1
