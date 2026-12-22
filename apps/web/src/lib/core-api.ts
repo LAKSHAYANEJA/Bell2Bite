@@ -749,11 +749,17 @@ export function mapCoreCraveGraph(res: CoreCraveGraphResponse): CraveGraphInsigh
 
 export async function fetchRuntimeConfig(): Promise<{
   coreApiUrl: string;
+  posthogKey: string;
+  posthogHost: string;
 }> {
   const envUrl = (
     process.env.NEXT_PUBLIC_CORE_API_URL ||
     "https://bell2bite-core-api-zd2i5ijpdq-uc.a.run.app"
   ).replace(/\/+$/, "");
+  const envPhKey = (process.env.NEXT_PUBLIC_POSTHOG_KEY || "").trim();
+  const envPhHost = (process.env.NEXT_PUBLIC_POSTHOG_HOST || "https://us.i.posthog.com")
+    .trim()
+    .replace(/\/+$/, "");
 
   try {
     const res = await fetch("/api/config", { cache: "no-store" });
@@ -762,13 +768,18 @@ export async function fetchRuntimeConfig(): Promise<{
       if (data?.coreApiUrl) {
         return {
           coreApiUrl: String(data.coreApiUrl).replace(/\/+$/, ""),
+          posthogKey: typeof data.posthogKey === "string" ? data.posthogKey.trim() : envPhKey,
+          posthogHost:
+            typeof data.posthogHost === "string" && data.posthogHost.trim()
+              ? data.posthogHost.trim().replace(/\/+$/, "")
+              : envPhHost,
         };
       }
     }
   } catch {
     // Fallback to configured URL
   }
-  return { coreApiUrl: envUrl };
+  return { coreApiUrl: envUrl, posthogKey: envPhKey, posthogHost: envPhHost };
 }
 
 export async function coreApiFetch<T>(

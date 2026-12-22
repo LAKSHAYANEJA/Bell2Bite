@@ -22,12 +22,10 @@ export const options = {
 };
 
 export default function () {
-  const h = http.get(`${BASE_URL}/healthz`, {
-    tags: { endpoint: 'healthz' },
-    responseCallback: http.expectedStatuses({ min: 200, max: 399 }, 404),
+  const h = http.get(`${BASE_URL}/health`, {
+    tags: { endpoint: 'health' },
   });
-  const hFallback = h.status === 404 ? http.get(`${BASE_URL}/health`, { tags: { endpoint: 'health' } }) : h;
-  stagingHealthMs.add(hFallback.timings.duration);
+  stagingHealthMs.add(h.timings.duration);
 
   const r = http.get(`${BASE_URL}/ready`, { tags: { endpoint: 'ready' } });
   stagingReadyMs.add(r.timings.duration);
@@ -39,9 +37,9 @@ export default function () {
   stagingVenuesMs.add(v.timings.duration);
 
   const ok = check(
-    { h: hFallback, p, v },
+    { h, p, v },
     {
-      'health 200': () => hFallback.status === 200,
+      'health 200': () => h.status === 200,
       'places 200': () => p.status === 200 || p.status === 404,
       'venues 200': () => v.status === 200 || v.status === 404,
     }

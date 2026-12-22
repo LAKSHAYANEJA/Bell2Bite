@@ -48,6 +48,7 @@ import {
   type CoreTimetableResponse,
   zoneToLabel,
 } from "./core-api";
+import { capturePostHogEvent, initPostHogConfig } from "./posthog";
 
 const AUTH_TOKEN_KEY = "bell2bite_student_token_v3";
 const TRAY_STORAGE_KEY = "bell2bite_web_tray_v3";
@@ -605,6 +606,7 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
       const cfg = await fetchRuntimeConfig();
       if (cancelled) return;
       setCoreApiUrl(cfg.coreApiUrl);
+      initPostHogConfig(cfg.posthogKey, cfg.posthogHost);
 
       const savedToken = localStorage.getItem(AUTH_TOKEN_KEY);
       if (!savedToken) {
@@ -803,6 +805,11 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
         }
       );
       if (typeof window !== "undefined" && res.authorize_url) {
+        capturePostHogEvent(
+          "swiggy_connect_started",
+          { surface: "web" },
+          profile.consents.cravegraph_analytics_opt_in !== false
+        );
         window.location.assign(res.authorize_url);
       }
       return { ok: true };
@@ -1053,6 +1060,11 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
         cuisine: input.cuisine,
         budget_band: inrToBudgetBand(input.budget_band_inr),
       });
+      capturePostHogEvent(
+        "afterclass_table_created",
+        { capacity: input.max_seats, has_map_pin: Boolean(input.show_on_map ?? true) },
+        profile.consents.cravegraph_analytics_opt_in !== false
+      );
       await loadFromServer(coreApiUrl, token, selectedDate);
       return { ok: true, message: "Your table is now live on the AfterClass campus map!" };
     } catch (err) {
@@ -1311,6 +1323,11 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
         },
       });
       await recordFoodEvent({ event_type: "dining_intent_completed" });
+      capturePostHogEvent(
+        "campus_order_placed",
+        { total_inr: total, item_count: tray.reduce((s, i) => s + i.qty, 0) },
+        profile.consents.cravegraph_analytics_opt_in !== false
+      );
       clearTray();
       await loadFromServer(coreApiUrl, token, selectedDate);
       return {

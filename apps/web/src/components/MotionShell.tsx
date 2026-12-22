@@ -4,6 +4,7 @@ import React, { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { useBell2Bite } from "@/lib/bell2bite-store";
+import { capturePostHogEvent } from "@/lib/posthog";
 import { Navbar } from "@/components/Navbar";
 import { PageHandoffSkeleton } from "@/components/Skeletons";
 
@@ -27,6 +28,11 @@ export function MotionShell({ children }: { children: React.ReactNode }) {
     if (typeof window === "undefined" || !coreApiUrl) return;
     const sent = new Set<string>();
     const route = sanitizeMetricRoute(pathname);
+    capturePostHogEvent(
+      "$pageview",
+      { route },
+      profile.consents.cravegraph_analytics_opt_in !== false
+    );
     const sendMetric = (metric: "TTFB" | "FCP" | "LCP" | "INP" | "CLS", valueMs: number) => {
       if (!Number.isFinite(valueMs) || valueMs < 0 || sent.has(metric)) return;
       sent.add(metric);
