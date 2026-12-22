@@ -295,8 +295,18 @@ jobs:
             cat /tmp/mock-pw.log || true
             exit 1
           fi
-          if ! (cd tests/playwright && npx playwright test); then
+          set -o pipefail
+          if ! (cd tests/playwright && npx playwright test) 2>&1 | tee /tmp/pw.log; then
             echo "=== Next.js standalone log ==="
             cat /tmp/next-pw.log || true
+            echo "=== Mock server log ==="
+            cat /tmp/mock-pw.log || true
+            {
+              echo "### Playwright E2E Failure Summary"
+              echo '```'
+              tail -n 60 /tmp/pw.log || true
+              echo '```'
+            } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+            echo "::error::Playwright E2E failed; see Job Summary for tail output."
             exit 1
           fi
