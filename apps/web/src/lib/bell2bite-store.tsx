@@ -48,6 +48,7 @@ import {
   type CoreTimetableResponse,
   zoneToLabel,
 } from "./core-api";
+import { capturePostHogEvent, initPostHogConfig } from "./posthog";
 
 const AUTH_TOKEN_KEY = "bell2bite_student_token_v3";
 const TRAY_STORAGE_KEY = "bell2bite_web_tray_v3";
@@ -421,7 +422,7 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
       })
   );
 
-  const [coreApiUrl, setCoreApiUrl] = useState("https://bell2bite-core-api-zd2i5ijpdq-uc.a.run.app");
+  const [coreApiUrl, setCoreApiUrl] = useState("");
   const [token, setToken] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<AuthStatus>("checking");
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayIstDate());
@@ -605,6 +606,7 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
       const cfg = await fetchRuntimeConfig();
       if (cancelled) return;
       setCoreApiUrl(cfg.coreApiUrl);
+      initPostHogConfig(cfg.posthogKey, cfg.posthogHost);
 
       const savedToken = localStorage.getItem(AUTH_TOKEN_KEY);
       if (!savedToken) {
@@ -625,7 +627,7 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
   }, [loadFromServer]);
 
   useEffect(() => {
-    if (!token || authStatus !== "authenticated") return;
+    if (!token || authStatus !== "authenticated" || !coreApiUrl) return;
     void loadFromServer(coreApiUrl, token, selectedDate).catch(() => undefined);
   }, [selectedDate]);
 
@@ -669,14 +671,23 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
     }
   }, [tray]);
 
+  const resolveCoreApiUrl = useCallback(async () => {
+    if (coreApiUrl) return coreApiUrl;
+    const cfg = await fetchRuntimeConfig();
+    setCoreApiUrl(cfg.coreApiUrl);
+    initPostHogConfig(cfg.posthogKey, cfg.posthogHost);
+    return cfg.coreApiUrl;
+  }, [coreApiUrl]);
+
   const establishSession = useCallback(
-    async (accessToken: string) => {
+    async (accessToken: string, baseUrlOverride?: string) => {
+      const base = baseUrlOverride || (await resolveCoreApiUrl());
       localStorage.setItem(AUTH_TOKEN_KEY, accessToken);
       setToken(accessToken);
       setActiveWindowId("");
-      return loadFromServer(coreApiUrl, accessToken, selectedDate);
+      return loadFromServer(base, accessToken, selectedDate);
     },
-    [coreApiUrl, loadFromServer, selectedDate]
+    [loadFromServer, resolveCoreApiUrl, selectedDate]
   );
 
   const registerAccount = async (input: {
@@ -685,48 +696,54 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
     password: string;
     account_type?: CampusPersona;
   }) => {
-    return coreApiFetch<RegisterStepResult>(coreApiUrl, "/v1/auth/register", {
+    const base = await resolveCoreApiUrl();
+    return coreApiFetch<RegisterStepResult>(base, "/v1/auth/register", {
       method: "POST",
       body: { ...input, account_type: input.account_type ?? "student" },
     });
   };
 
   const resendOtp = async (email: string, purpose: "signup_verify" | "password_reset") => {
-    return coreApiFetch<RegisterStepResult>(coreApiUrl, "/v1/auth/resend-otp", {
+    const base = await resolveCoreApiUrl();
+    return coreApiFetch<RegisterStepResult>(base, "/v1/auth/resend-otp", {
       method: "POST",
       body: { email, purpose },
     });
   };
 
   const verifyEmailOtp = async (email: string, otp: string) => {
-    const res = await coreApiFetch<{ access_token: string }>(coreApiUrl, "/v1/auth/verify-email", {
+    const base = await resolveCoreApiUrl();
+    const res = await coreApiFetch<{ access_token: string }>(base, "/v1/auth/verify-email", {
       method: "POST",
       body: { email, otp, account_type: "student" },
     });
-    return establishSession(res.access_token);
+    return establishSession(res.access_token, base);
   };
 
   const loginWithPassword = async (email: string, password: string) => {
-    const res = await coreApiFetch<{ access_token: string }>(coreApiUrl, "/v1/auth/login", {
+    const base = await resolveCoreApiUrl();
+    const res = await coreApiFetch<{ access_token: string }>(base, "/v1/auth/login", {
       method: "POST",
       body: { email, password, portal: "student" },
     });
-    return establishSession(res.access_token);
+    return establishSession(res.access_token, base);
   };
 
   const requestPasswordResetOtp = async (email: string) => {
-    return coreApiFetch<RegisterStepResult>(coreApiUrl, "/v1/auth/forgot-password", {
+    const base = await resolveCoreApiUrl();
+    return coreApiFetch<RegisterStepResult>(base, "/v1/auth/forgot-password", {
       method: "POST",
       body: { email },
     });
   };
 
   const resetPasswordWithOtp = async (email: string, otp: string, newPassword: string) => {
-    const res = await coreApiFetch<{ access_token: string }>(coreApiUrl, "/v1/auth/reset-password", {
+    const base = await resolveCoreApiUrl();
+    const res = await coreApiFetch<{ access_token: string }>(base, "/v1/auth/reset-password", {
       method: "POST",
       body: { email, otp, new_password: newPassword },
     });
-    return establishSession(res.access_token);
+    return establishSession(res.access_token, base);
   };
 
   const completeOnboarding = async (payload: OnboardingPayload) => {
@@ -803,6 +820,11 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
         }
       );
       if (typeof window !== "undefined" && res.authorize_url) {
+        capturePostHogEvent(
+          "swiggy_connect_started",
+          { surface: "web" },
+          profile.consents.cravegraph_analytics_opt_in !== false
+        );
         window.location.assign(res.authorize_url);
       }
       return { ok: true };
@@ -1053,6 +1075,11 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
         cuisine: input.cuisine,
         budget_band: inrToBudgetBand(input.budget_band_inr),
       });
+      capturePostHogEvent(
+        "afterclass_table_created",
+        { capacity: input.max_seats, has_map_pin: Boolean(input.show_on_map ?? true) },
+        profile.consents.cravegraph_analytics_opt_in !== false
+      );
       await loadFromServer(coreApiUrl, token, selectedDate);
       return { ok: true, message: "Your table is now live on the AfterClass campus map!" };
     } catch (err) {
@@ -1311,6 +1338,11 @@ export function Bell2BiteProvider({ children }: { children: React.ReactNode }) {
         },
       });
       await recordFoodEvent({ event_type: "dining_intent_completed" });
+      capturePostHogEvent(
+        "campus_order_placed",
+        { total_inr: total, item_count: tray.reduce((s, i) => s + i.qty, 0) },
+        profile.consents.cravegraph_analytics_opt_in !== false
+      );
       clearTray();
       await loadFromServer(coreApiUrl, token, selectedDate);
       return {

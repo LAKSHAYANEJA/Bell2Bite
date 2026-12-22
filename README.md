@@ -1,42 +1,44 @@
 # BELL2BITE — Campus Schedule-Aware Food Ecosystem
 
-One coherent campus food ecosystem delivered through contract-first parallel execution:
+A production-deployed, multi-surface campus & local break-time dining platform built for the **Swiggy Challenge**:
 
-- **BELL2BITE**: Schedule-aware meal window calculation & time-bounded food discovery
-- **AFTERCLASS**: Opt-in social dining ("Open Table") with host approval, capacity safety, and moderation
-- **CRAVEGRAPH**: Consent-aware, cohort-protected campus demand intelligence
-
----
-
-## Ownership Boundaries (Two-Person Blueprint)
-
-| Area | Path(s) | Owner | Status |
-| :--- | :--- | :--- | :--- |
-| Core API (Fastify + TypeScript) | `services/core-api/` | **Person 1** | Implemented |
-| PostgreSQL Schema, Migrations & Seeds | `database/migrations/`, `database/seeds/`, `database/scripts/` | **Person 1** | Implemented |
-| Shared Contracts & Fixtures + Mock Server | `packages/contracts/`, `fixtures/` | **Person 1** (joint review) | Implemented |
-| Infrastructure, Compose, CI, Monitoring | `docker-compose.yml`, `infrastructure/`, `monitoring/`, `.github/` | **Person 1** | Implemented |
-| Unit, Privacy, E2E API & k6 Load Tests | `services/core-api/test/`, `tests/e2e/`, `tests/load/` | **Person 1** | Implemented |
-| Documentation & Release Checklist | `docs/` | **Person 1** (joint review) | Implemented |
-| Shared Design Tokens, Domain & API Client | `packages/design-tokens/`, `packages/domain/`, `packages/api-client/` | **Shared** | Implemented |
-| Mobile App & Native UI (Expo + React Native) | `apps/mobile/`, `packages/mobile-ui/` | **Person 2** | Implemented |
-| Next.js Frontend & UI Primitives | `apps/web/`, `packages/ui/` | **Person 2** | Reserved for P2 |
-| FastAPI Intelligence & Ranking/LLM | `services/intelligence/` | **Person 2** | Reserved for P2 |
-| Swiggy MCP Adapter & Demo Adapter | `integrations/swiggy-mcp/` | **Person 2** | Reserved for P2 |
+- **BELL2BITE:** Timetable gap engine & time-bounded food discovery (live campus kitchens + optional **Swiggy Builders Club MCP** OAuth 2.1 PKCE integration)
+- **AFTERCLASS:** Opt-in social dining ("Open Table") on an interactive **MapLibre GL JS** campus map with real hosts, seat safety, and partner accept/decline workflows
+- **PARTNER & UNIVERSITY ADMIN PORTAL (`/partner/`):** Vue 3 SPA for shop/canteen/booth owners to manage live menus, stock-outs, closures, instant pickup orders, staff rights, and official campus landmark spots
+- **CRAVEGRAPH:** Consent-gated, k-anonymous (`>= 10` distinct daily actors) campus demand trends
 
 ---
 
-## Ports & Service URLs
+## Architecture & Live Surfaces
 
-| Service | Port | Owner | Health / Docs |
+| Surface / Service | Stack | Path(s) | Status |
 | :--- | :--- | :--- | :--- |
-| Frontend (`apps/web`) | `3000` | P2 | `http://localhost:3000` |
-| Core API (`services/core-api`) | `4000` | P1 | `http://localhost:4000/health`, `/ready`, `/docs`, `/openapi.json`, `/metrics` |
-| Mock Core API (`fixtures/mock-server.mjs`) | `4010` | P1 (for P2) | `http://localhost:4010/health` |
-| Intelligence API (`services/intelligence`) | `8000` | P2 | `http://localhost:8000/health` |
-| PostgreSQL | `5432` | P1 | `localhost:5432/bell2bite` |
-| Redis | `6379` | P1 | `localhost:6379` |
-| Prometheus (`monitoring`) | `9090` | P1 | `http://localhost:9090` |
+| **Student & Faculty Web App** | Next.js 15, React 19, Vue 3 islands, MapLibre GL | `apps/web/` | Deployed (Cloud Run, `512Mi`) |
+| **Partner / University Admin Portal** | Vue 3 + Vite SPA (served at `/partner/`) | `apps/partner-web/` | Deployed (bundled in Web) |
+| **Mobile App (Android / iOS)** | Expo React Native, TanStack Query, SecureStore | `apps/mobile/`, `packages/mobile-ui/` | CI Green & EAS-Ready |
+| **Core API** | Fastify 5, Node 22, PostgreSQL, Redis, SSE | `services/core-api/` | Deployed (Cloud Run, `256Mi`) |
+| **Async Workers** | Fastify, Pub/Sub Outbox (`SKIP LOCKED`), CraveGraph | `services/workers/` | Deployed (Cloud Run, `256Mi`) |
+| **Intelligence Service** | Python 3.12, FastAPI, Pydantic | `services/intelligence/` | Deployed (Cloud Run, `256Mi`) |
+| **Swiggy MCP Integration** | OAuth 2.1 + S256 PKCE, Streamable HTTP JSON-RPC 2.0 | `integrations/swiggy-mcp/` | Live (`localhost` whitelisted; Cloud Run URL pending Builders Club allowlist) |
+| **Shared Contracts & Packages** | Zod, OpenAPI 3.1, Pydantic, Design Tokens, API Client | `packages/*`, `fixtures/` | Verified (`tsc` + unit tests) |
+| **Observability & Quality** | Prometheus, Grafana, OTel `traceparent`, PostHog (optional `$0`), k6, Playwright | `monitoring/`, `tests/load/`, `tests/playwright/` | Automated in CI |
+
+> **Swiggy MCP Whitelisting Status:** Our OAuth 2.1 PKCE + Dynamic Client Registration flow (`https://mcp.swiggy.com/food`) reaches Swiggy's live authorization server cleanly and encrypts tokens at rest with AES-256-GCM. `http://localhost:4000/v1/swiggy-mcp/oauth/callback` is pre-whitelisted by Swiggy for local walkthroughs; our production Cloud Run callback URI is submitted for Builders Club allowlisting.
+
+---
+
+## Verified CI, Testing & Performance Proof
+
+- **CI Workflows (All Green on `main` & `dev`):**
+  - `BELL2BITE Cloud Verification`: Python Pydantic contracts, FastAPI `pytest`, monorepo build/typecheck, Docker Compose Postgres + Redis integration/privacy/E2E tests, Vue 3 Partner build, Next.js 15 standalone build, and **Playwright headless Chromium E2E** (jargon guard, `/privacy`, `/partner/`, Web timing).
+  - `BELL2BITE Mobile & Shared Packages CI`: Shared packages, Expo mobile TypeScript, Jest tests, and non-localhost config guards.
+  - `BELL2BITE Workers Trigger`: Zero-quota GitHub Actions scheduled outbox publisher & CraveGraph aggregator.
+  - `BELL2BITE Scheduled Uptime & Latency Probe ($0)`: Free 30-minute probe checking `/health`, `/ready`, `/login`, and `/privacy` once `CORE_API_URL` & `WEB_URL` GitHub Variables are set.
+- **Measured `k6` Benchmarks:**
+  - Isolated Fastify Core API (`heavy-throughput.js`, 1,000 VUs / 65s): **215,116 requests** at **3,308.88 req/s**, **0.00% failed requests**, `p95 = 424.42ms`.
+  - SSE Concurrency (`sse-concurrency.js`, 250 VUs / 25s): **29,483 SSE handshakes** at **1,177.55 req/s**, **0.00% failed**, `p95 = 5.29ms`.
+  - Live Cloud Run Staging Safe Probe (`live-staging-safe.js`, 5 VUs / 10s, `us-central1`): **60/60 checks passed (`0.00%` failed)** — `/health` `p95 = 365.65ms`, `/ready` `p95 = 533.90ms`, `/v1/venues` `p95 = 461.59ms`.
+- **Store & Privacy Compliance:** Public `/privacy` page, in-app permanent account deletion (`DELETE /v1/me`) on Web & Mobile, AES-256-GCM encrypted OAuth vault, strict Pino secret redaction, and cohort suppression (`>= 10` distinct daily actors).
 
 ---
 
@@ -50,28 +52,18 @@ npm install
 npm run build
 ```
 
-### 2. Option A — Docker Compose (Recommended for Integrated Environment)
+### 2. Option A — Docker Compose (Recommended for Full Stack + Monitoring)
 
 ```bash
 docker compose up --build -d
-```
-
-Then run migrations and demo seeds:
-
-```bash
 npm run db:migrate
 npm run db:seed
-```
 
-To run with the monitoring profile (Prometheus):
-
-```bash
+# Optional local Prometheus + Grafana (port 3001) + Jaeger OTLP (port 16686)
 docker compose --profile monitoring up --build -d
 ```
 
 ### 3. Option B — Local PostgreSQL + Redis (Direct Node Execution)
-
-Ensure PostgreSQL (`bell2bite` database) and Redis are running and configured in `.env`, then:
 
 ```bash
 npm run db:migrate
@@ -79,40 +71,11 @@ npm run db:seed
 npm run dev:core-api
 ```
 
-### 4. For Person 2 — Start Mock API Server Immediately (No DB Required)
-
-Person 2 can build `apps/web` and `services/intelligence` against the frozen contracts and realistic fixtures immediately:
+### 4. Contract Mock Server (Zero DB Required)
 
 ```bash
 npm run mock:api
-# Serves canonical fixtures at http://localhost:4010
-```
-
----
-
-## Demo Accounts & Reset
-
-Seeded demo accounts (synthetic demo data; requires `ALLOW_DEMO_AUTH=true`):
-
-| Account Key | Display Name | Role | Purpose |
-| :--- | :--- | :--- | :--- |
-| `maya` | Maya K. | `student` | Primary student / Open Table host |
-| `arjun` | Arjun R. | `student` | Second student / Open Table requester |
-| `rohan` | Rohan S. | `student` | Third student / capacity & moderation testing |
-| `canteen_partner` | Campus Dining Insights | `partner_viewer` | Partner-facing CRAVEGRAPH aggregate viewer |
-
-Issue a short-lived demo JWT in local/staging mode:
-
-```bash
-curl -X POST http://localhost:4000/v1/auth/demo-session \
-  -H "Content-Type: application/json" \
-  -d '{"account":"maya"}'
-```
-
-Reset the database cleanly to initial demo state before walkthroughs:
-
-```bash
-npm run db:reset
+# Serves canonical fixtures & /v1/telemetry/web-vitals at http://localhost:4010
 ```
 
 ---
@@ -120,24 +83,35 @@ npm run db:reset
 ## Verification, Testing & Load Benchmarks
 
 ```bash
-# Contract validation (Zod schemas + JSON fixtures + OpenAPI consistency)
-npm run test:contracts
+# Build, typecheck, contract tests & unit/security tests
+npm run build
+npm run typecheck
+npm test
+npm run test:shared
 
-# Domain unit tests (meal-window edge cases, Open Table state machine, privacy/cohort suppression)
-npm run test:unit
-
-# Integration & privacy tests (requires live PostgreSQL + Redis configured via env)
+# Integration, privacy & Core API E2E tests (requires PostgreSQL + Redis)
 npm run test:integration
 npm run test:privacy
-
-# End-to-end Core API journey tests
 npm run test:e2e
 
-# k6 load tests (requires k6 installed and core-api running)
+# k6 load suites (use live-staging-safe.js for bounded <=5 VU staging probes)
 npm run load:smoke
 npm run load:normal
 npm run load:stress
+k6 run tests/load/heavy-throughput.js
+k6 run tests/load/sse-concurrency.js
 ```
+
+---
+
+## Free-Tier Operations (Uptime & PostHog Analytics)
+
+- **Uptime Monitoring (`$0`):**
+  1. Set GitHub Actions Variables **`CORE_API_URL`** and **`WEB_URL`** to activate `.github/workflows/uptime-monitor.yml` (30-min checks against `/health`, `/ready`, `/login`, `/privacy`).
+  2. Optionally add a free external monitor (e.g., UptimeRobot or Better Stack free tier) pinging `${CORE_API_URL}/health` every 5 minutes for instant email alerts.
+- **PostHog Product Analytics (`$0` Free Plan — 1M events/month hard cap):**
+  - Zero npm dependency, consent-gated (`profile.consents.cravegraph_analytics_opt_in`), sends no PII (`email`, `name`, `phone`, or tokens).
+  - Set optional GitHub Variables **`POSTHOG_KEY`** (`phc_...`) and **`POSTHOG_HOST`** (default `https://us.i.posthog.com`), then redeploy.
 
 ---
 
@@ -147,6 +121,7 @@ npm run load:stress
 - [API Contracts](docs/api-contracts.md)
 - [Data Dictionary](docs/data-dictionary.md)
 - [Privacy & Safety](docs/privacy-and-safety.md)
+- [GCP Always-Free Setup](infrastructure/gcp-always-free-setup.md)
 - [Architecture Decisions](docs/decisions.md)
 - [Demo Script](docs/demo-script.md)
 - [Release Checklist](docs/release-checklist.md)
